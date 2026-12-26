@@ -21,6 +21,9 @@ class StorageService {
   static const _kMicPermission = 'kenda_perm_mic';
   static const _kNotifPermission = 'kenda_perm_notif';
   static const _kBgPermission = 'kenda_perm_bg';
+  static const _kDarkMode = 'kenda_dark_mode';
+  static const _kWallpaperPreset = 'kenda_wallpaper_preset';
+  static const _kUsername = 'kenda_username';
 
   Future<SharedPreferences> get _instance async {
     return _prefs ??= await SharedPreferences.getInstance();
@@ -123,9 +126,23 @@ class StorageService {
   Future<bool> getBgPermission() => getBool(_kBgPermission, fallback: false);
   Future<void> setBgPermission(bool v) => setBool(_kBgPermission, v);
 
+  Future<bool> getDarkMode() => getBool(_kDarkMode, fallback: true);
+  Future<void> setDarkMode(bool v) => setBool(_kDarkMode, v);
+
+  Future<String> getWallpaperPreset() async =>
+      (await _instance).getString(_kWallpaperPreset) ?? 'default';
+  Future<void> setWallpaperPreset(String v) async =>
+      (await _instance).setString(_kWallpaperPreset, v);
+
+  Future<String> getUsername() async =>
+      (await _instance).getString(_kUsername) ?? '';
+  Future<void> setUsername(String v) async =>
+      (await _instance).setString(_kUsername, v);
+
   Future<void> clearSession() async {
     final p = await _instance;
     await p.remove(_kToken);
     await p.remove(_kUser);
+    await p.remove(_kUsername);
   }
 }

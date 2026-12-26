@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'config/routes.dart';
 import 'screens/add_first_friend_screen.dart';
 import 'screens/add_friend_pin_screen.dart';
+import 'screens/choose_username_screen.dart';
 import 'screens/connecting_live_call_screen.dart';
 import 'screens/danger_zone_screen.dart';
 import 'screens/edit_profile_screen.dart';
@@ -89,13 +90,14 @@ class KendaApp extends StatelessWidget {
             const IncomingFriendRequestScreen(), // 10
         AppRoutes.liveCall: (_) => const ConnectingLiveCallScreen(), // 11
         AppRoutes.friendOptions: (_) => const FriendOptionsMuteSheet(), // 12
-        AppRoutes.enterAge: (_) => const EnterAgeScreen(), // 13
-        AppRoutes.editProfile: (_) => const EditProfileScreen(), // 14
-        AppRoutes.powerMoves: (_) => const PowerMovesScreen(), // 15
-        AppRoutes.legalStuff: (_) => const LegalStuffScreen(), // 16
-        AppRoutes.sendFeedback: (_) => const SendFeedbackScreen(), // 17
-        AppRoutes.dangerZone: (_) => const DangerZoneScreen(), // 18
-        AppRoutes.verifyOtp: (_) => const VerifyOtpScreen(), // 19
+        AppRoutes.enterAge: (_) => const EnterAgeScreen(), // 12
+        AppRoutes.editProfile: (_) => const EditProfileScreen(), // 13
+        AppRoutes.powerMoves: (_) => const PowerMovesScreen(), // 14
+        AppRoutes.legalStuff: (_) => const LegalStuffScreen(), // 15
+        AppRoutes.sendFeedback: (_) => const SendFeedbackScreen(), // 16
+        AppRoutes.dangerZone: (_) => const DangerZoneScreen(), // 17
+        AppRoutes.verifyOtp: (_) => const VerifyOtpScreen(), // 18
+        AppRoutes.chooseUsername: (_) => const ChooseUsernameScreen(), // 19
       };
 
   @override
@@ -131,12 +133,17 @@ class KendaApp extends StatelessWidget {
           ),
         ),
       ],
-      child: MaterialApp(
-        title: 'kenda',
-        debugShowCheckedModeBanner: false,
-        theme: KendaTheme.dark,
-        initialRoute: initialRoute,
-        routes: routes,
+      child: Consumer<SettingsProvider>(
+        builder: (_, settingsState, _) => MaterialApp(
+          title: 'kenda',
+          debugShowCheckedModeBanner: false,
+          theme: KendaTheme.light,
+          darkTheme: KendaTheme.dark,
+          themeMode:
+              settingsState.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+          initialRoute: initialRoute,
+          routes: routes,
+        ),
       ),
     );
   }

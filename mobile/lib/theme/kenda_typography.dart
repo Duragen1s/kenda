@@ -229,4 +229,20 @@ class KendaTypography {
         labelMedium: labelMd(),
         labelSmall: labelSm(),
       );
+
+  static TextTheme get lightTextTheme => TextTheme(
+        displayLarge: displayLg(KendaColors.lightOnSurface),
+        displayMedium: displayLgMobile(KendaColors.lightOnSurface),
+        headlineLarge: headlineLg(KendaColors.lightOnSurface),
+        headlineMedium: headlineLgMobile(KendaColors.lightOnSurface),
+        headlineSmall: headlineMd(KendaColors.lightOnSurface),
+        titleLarge: titleLg(KendaColors.lightOnSurface),
+        titleMedium: titleMd(KendaColors.lightOnSurface),
+        bodyLarge: bodyLg(KendaColors.lightOnSurface),
+        bodyMedium: bodyMd(KendaColors.lightOnSurface),
+        bodySmall: bodySm(KendaColors.lightOnSurfaceVariant),
+        labelLarge: labelLg(KendaColors.lightOnSurface),
+        labelMedium: labelMd(KendaColors.lightOnSurface),
+        labelSmall: labelSm(KendaColors.lightOnSurfaceVariant),
+      );
 }

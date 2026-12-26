@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../config/routes.dart';
 import '../services/api_client.dart';
 import '../state/auth_provider.dart';
-import '../state/friends_provider.dart';
 import '../theme/kenda_colors.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
@@ -44,25 +43,12 @@ class _EnterAgeScreenState extends State<EnterAgeScreen> {
     });
     try {
       final auth = context.read<AuthProvider>();
-      final friends = context.read<FriendsProvider>();
       final updated = await auth.submitAge(age);
       if (!mounted) return;
       if (updated.isTeenMode) {
         showKendaToast(context, 'teen mode enabled (13–17)');
       }
-      if (friends.friends.isEmpty) {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.addFirstFriend,
-          (_) => false,
-        );
-      } else {
-        Navigator.pushNamedAndRemoveUntil(
-          context,
-          AppRoutes.home,
-          (_) => false,
-        );
-      }
+      Navigator.pushNamed(context, AppRoutes.chooseUsername);
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _errorText = e.message);

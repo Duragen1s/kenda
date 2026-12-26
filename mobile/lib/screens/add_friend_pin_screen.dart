@@ -12,6 +12,7 @@ import '../theme/kenda_typography.dart';
 import '../widgets/kenda_avatar.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_pin_pill.dart';
+import '../widgets/kenda_qr_sheet.dart';
 import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
@@ -50,6 +51,17 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
   }
 
   Future<void> _lookup() async {
+    final userPin = DemoSeed.normalizePin(
+      context.read<AuthProvider>().currentOrDemoUser.pin,
+    );
+    final enteredPin = DemoSeed.normalizePin(_pinController.text);
+    if (enteredPin.isNotEmpty && enteredPin == userPin) {
+      setState(() {
+        _preview = null;
+        _errorText = "that's your own pin — enter a friend's pin instead";
+      });
+      return;
+    }
     setState(() {
       _loading = true;
       _errorText = null;
@@ -241,7 +253,38 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                   ),
                 ),
               ),
-              KendaPinBadge(pin: user.pin),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  KendaPinBadge(pin: user.pin),
+                  const SizedBox(width: 10),
+                  KendaPillButton(
+                    key: const Key('add_pin_scan_qr_btn'),
+                    label: 'scan',
+                    height: 38,
+                    fullWidth: false,
+                    variant: KendaButtonVariant.dark,
+                    leading: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 16,
+                      color: KendaColors.onSurface,
+                    ),
+                    onPressed: () => showKendaQrSheet(
+                      context,
+                      myPin: user.pin,
+                      displayName: user.displayName,
+                      startInScanner: true,
+                      onScannedPin: (scannedPin) async {
+                        try {
+                          await context
+                              .read<FriendsProvider>()
+                              .sendFriendRequest(scannedPin);
+                        } catch (_) {}
+                      },
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 14),
               KendaPillButton(
                 label: 'Invite your people',

@@ -6,6 +6,7 @@ import '../models/demo_seed.dart';
 import '../state/auth_provider.dart';
 import '../state/call_provider.dart';
 import '../state/friends_provider.dart';
+import '../state/settings_provider.dart';
 import '../theme/kenda_colors.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
@@ -52,6 +53,7 @@ class _WalkieHomeScreenState extends State<WalkieHomeScreen>
     final friendsState = context.watch<FriendsProvider>();
     final callState = context.watch<CallProvider>();
     final auth = context.watch<AuthProvider>();
+    final settings = context.watch<SettingsProvider>();
 
     final activeFriend =
         friendsState.activeFriend ?? DemoSeed.initialFriends.first;
@@ -60,6 +62,10 @@ class _WalkieHomeScreenState extends State<WalkieHomeScreen>
         friendsState.globalMute.isCurrentlyActive;
     final isTalking = callState.isHoldingPtt;
     final bgColor = KendaColors.avatarColorFor(activeFriend.displayName);
+    final presetColors =
+        KendaColors.wallpaperPresets[settings.wallpaperPreset] ??
+            KendaColors.wallpaperPresets['default']!;
+    final isDefaultWallpaper = settings.wallpaperPreset == 'default';
 
     if (isTalking && !_rippleController.isAnimating) {
       _rippleController.repeat();
@@ -80,18 +86,26 @@ class _WalkieHomeScreenState extends State<WalkieHomeScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // Full-bleed gradient portrait backdrop representing the active friend
+          // Full-bleed gradient portrait backdrop representing active friend / custom wallpaper
           AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                colors: [
-                  Color.lerp(bgColor, Colors.black, 0.25) ?? bgColor,
-                  Color.lerp(bgColor, Colors.black, 0.65) ?? KendaColors.background,
-                  KendaColors.background,
-                ],
+                colors: isDefaultWallpaper
+                    ? [
+                        Color.lerp(bgColor, Colors.black, 0.25) ?? bgColor,
+                        Color.lerp(bgColor, Colors.black, 0.65) ??
+                            KendaColors.background,
+                        KendaColors.background,
+                      ]
+                    : [
+                        presetColors.first,
+                        Color.lerp(presetColors.first, presetColors.last, 0.6) ??
+                            presetColors.last,
+                        presetColors.last,
+                      ],
                 stops: const [0.0, 0.55, 1.0],
               ),
             ),
@@ -405,41 +419,29 @@ class _WalkieHomeScreenState extends State<WalkieHomeScreen>
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Left Slot: Pending Friend Request Badge (`#FF0000` when >0)
+                      // Left Slot: Add Friend shortcut (request count badge removed per updated Stitch screen 03)
                       KendaPressScale(
-                        semanticLabel:
-                            '${friendsState.pendingRequestCount} pending friend requests',
+                        semanticLabel: 'Add friend by PIN',
                         onTap: () => Navigator.pushNamed(
                           context,
-                          AppRoutes.incomingRequest,
+                          AppRoutes.addFriendPin,
                         ),
                         child: Container(
                           width: 64,
                           height: 64,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: friendsState.pendingRequestCount > 0
-                                ? KendaColors.primaryBright
-                                : KendaColors.surfaceContainer,
+                            color: KendaColors.surfaceContainer,
                             border: Border.all(
-                              color: friendsState.pendingRequestCount > 0
-                                  ? Colors.white.withValues(alpha: 0.4)
-                                  : KendaColors.outlineVariant,
+                              color: KendaColors.outlineVariant,
                               width: 1.5,
                             ),
                           ),
-                          child: Center(
-                            child: friendsState.pendingRequestCount > 0
-                                ? Text(
-                                    '${friendsState.pendingRequestCount}',
-                                    style: KendaTypography.headlineMd(
-                                      Colors.white,
-                                    ),
-                                  )
-                                : const Icon(
-                                    Icons.person_add_alt_1_rounded,
-                                    color: KendaColors.onSurfaceVariant,
-                                  ),
+                          child: const Center(
+                            child: Icon(
+                              Icons.person_add_alt_1_rounded,
+                              color: KendaColors.onSurfaceVariant,
+                            ),
                           ),
                         ),
                       ),

@@ -19,6 +19,8 @@ class OnboardingWelcomeScreen extends StatefulWidget {
 }
 
 class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
+  bool _agreed = false;
+
   @override
   void initState() {
     super.initState();
@@ -34,71 +36,132 @@ class _OnboardingWelcomeScreenState extends State<OnboardingWelcomeScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: KendaColors.primary,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: KendaSpacing.pageMargin,
-            vertical: KendaSpacing.xl,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              KendaColors.primary,
+              KendaColors.primary,
+              KendaColors.primaryContainer,
+            ],
           ),
-          child: Column(
-            children: [
-              const SizedBox(height: 24),
-              const Spacer(),
-              // Signature chunky white lightning bolt + brand wordmark
-              const KendaLogo(size: 148),
-              const SizedBox(height: 16),
-              Text(
-                'kenda',
-                style: KendaTypography.displayLg(KendaColors.onPrimary).copyWith(
-                  fontSize: 44,
-                  letterSpacing: -1.0,
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: KendaSpacing.pageMargin,
+              vertical: KendaSpacing.xl,
+            ),
+            child: Column(
+              children: [
+                const SizedBox(height: 24),
+                const Spacer(),
+                // Signature chunky white lightning bolt + brand wordmark
+                const KendaLogo(size: 148),
+                const SizedBox(height: 16),
+                Text(
+                  'kenda',
+                  style: KendaTypography.displayLg(KendaColors.onPrimary)
+                      .copyWith(
+                    fontSize: 44,
+                    letterSpacing: -1.0,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'live walkie-talkie voice with your people',
-                textAlign: TextAlign.center,
-                style: KendaTypography.bodyMd(
-                  KendaColors.onPrimary.withValues(alpha: 0.9),
+                const SizedBox(height: 8),
+                Text(
+                  'live walkie-talkie voice with your people',
+                  textAlign: TextAlign.center,
+                  style: KendaTypography.bodyMd(
+                    KendaColors.onPrimary.withValues(alpha: 0.9),
+                  ),
                 ),
-              ),
-              const Spacer(),
-              KendaPillButton(
-                label: "let's go!",
-                variant: KendaButtonVariant.primaryWhite,
-                onPressed: () {
-                  Navigator.pushNamed(context, AppRoutes.signIn);
-                },
-              ),
-              const SizedBox(height: 16),
-              KendaPressScale(
-                onTap: () {
-                  Navigator.pushNamed(context, AppRoutes.legalStuff);
-                },
-                child: Column(
+                const Spacer(),
+                AnimatedOpacity(
+                  duration: const Duration(milliseconds: 200),
+                  opacity: _agreed ? 1.0 : 0.5,
+                  child: KendaPillButton(
+                    key: const Key('onboarding_lets_go_btn'),
+                    label: "let's go!",
+                    variant: KendaButtonVariant.primaryWhite,
+                    onPressed: _agreed
+                        ? () => Navigator.pushNamed(context, AppRoutes.signIn)
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      'by continuing you agree to our',
-                      style: KendaTypography.bodySm(
-                        KendaColors.onPrimary.withValues(alpha: 0.9),
+                    GestureDetector(
+                      key: const Key('onboarding_terms_checkbox'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _agreed = !_agreed),
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.only(right: 8, top: 4, bottom: 4),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 150),
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: _agreed
+                                ? KendaColors.inverseSurface
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(KendaRadii.sm),
+                            border: Border.all(
+                              color: KendaColors.onPrimary,
+                              width: 2,
+                            ),
+                          ),
+                          child: _agreed
+                              ? const Icon(
+                                  Icons.check_rounded,
+                                  size: 16,
+                                  color: KendaColors.primary,
+                                )
+                              : null,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'terms & privacy ↗',
-                      style: KendaTypography.bodySm(KendaColors.onPrimary)
-                          .copyWith(
-                        fontWeight: FontWeight.w700,
-                        decoration: TextDecoration.underline,
-                        decorationColor:
-                            KendaColors.onPrimary.withValues(alpha: 0.7),
+                    Flexible(
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          GestureDetector(
+                            onTap: () => setState(() => _agreed = !_agreed),
+                            child: Text(
+                              'i agree to the ',
+                              style:
+                                  KendaTypography.bodySm(KendaColors.onPrimary),
+                            ),
+                          ),
+                          KendaPressScale(
+                            onTap: () => Navigator.pushNamed(
+                              context,
+                              AppRoutes.legalStuff,
+                            ),
+                            child: Text(
+                              'terms & privacy ↗',
+                              style: KendaTypography.bodySm(
+                                KendaColors.onPrimary,
+                              ).copyWith(
+                                fontWeight: FontWeight.w700,
+                                decoration: TextDecoration.underline,
+                                decorationColor: KendaColors.onPrimary
+                                    .withValues(alpha: 0.7),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

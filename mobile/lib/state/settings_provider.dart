@@ -19,6 +19,9 @@ class SettingsProvider extends ChangeNotifier {
   bool _micPermission = true;
   bool _notifPermission = true;
   bool _bgPermission = false;
+  bool _isDarkMode = true;
+  String _wallpaperPreset = 'default';
+  String _username = '';
   bool _loaded = false;
 
   String get apiBaseUrl => _apiBaseUrl;
@@ -31,6 +34,9 @@ class SettingsProvider extends ChangeNotifier {
   bool get micPermission => _micPermission;
   bool get notifPermission => _notifPermission;
   bool get bgPermission => _bgPermission;
+  bool get isDarkMode => _isDarkMode;
+  String get wallpaperPreset => _wallpaperPreset;
+  String get username => _username;
   bool get loaded => _loaded;
 
   Future<void> load() async {
@@ -44,6 +50,9 @@ class SettingsProvider extends ChangeNotifier {
     _micPermission = await _storage.getMicPermission();
     _notifPermission = await _storage.getNotifPermission();
     _bgPermission = await _storage.getBgPermission();
+    _isDarkMode = await _storage.getDarkMode();
+    _wallpaperPreset = await _storage.getWallpaperPreset();
+    _username = await _storage.getUsername();
     _loaded = true;
     notifyListeners();
   }
@@ -128,6 +137,24 @@ class SettingsProvider extends ChangeNotifier {
   Future<void> setBgPermission(bool value) async {
     _bgPermission = value;
     await _storage.setBgPermission(value);
+    notifyListeners();
+  }
+
+  Future<void> setDarkMode(bool value) async {
+    _isDarkMode = value;
+    await _storage.setDarkMode(value);
+    notifyListeners();
+  }
+
+  Future<void> setWallpaperPreset(String preset) async {
+    _wallpaperPreset = preset;
+    await _storage.setWallpaperPreset(preset);
+    notifyListeners();
+  }
+
+  Future<void> setUsername(String value) async {
+    _username = value;
+    await _storage.setUsername(value);
     notifyListeners();
   }
 }

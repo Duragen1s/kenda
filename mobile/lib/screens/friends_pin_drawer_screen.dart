@@ -10,10 +10,11 @@ import '../widgets/kenda_avatar.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_pin_pill.dart';
 import '../widgets/kenda_press_scale.dart';
+import '../widgets/kenda_qr_sheet.dart';
 import '../widgets/kenda_sheet.dart';
 
-/// Screen 04 — Friends & PIN Drawer (search, settings, profile + PIN copy, add friends,
-/// incoming requests badge, friends list with online dots & friend options).
+/// Screen 04 — Friends & PIN Drawer (QR scanner, settings, profile + PIN copy,
+/// add friends, friends list with online dots & friend options).
 class FriendsPinDrawerScreen extends StatefulWidget {
   const FriendsPinDrawerScreen({super.key});
 
@@ -22,28 +23,28 @@ class FriendsPinDrawerScreen extends StatefulWidget {
 }
 
 class _FriendsPinDrawerScreenState extends State<FriendsPinDrawerScreen> {
-  final _searchController = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    super.dispose();
+  Future<void> _openQrSheet(BuildContext context, String pin, String name) {
+    final friendsState = context.read<FriendsProvider>();
+    return showKendaQrSheet(
+      context,
+      myPin: pin,
+      displayName: name,
+      onScannedPin: (scannedPin) async {
+        try {
+          await friendsState.sendFriendRequest(scannedPin);
+        } catch (_) {}
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().currentOrDemoUser;
     final friendsState = context.watch<FriendsProvider>();
-    final filtered = friendsState.friends
-        .where((f) =>
-            _query.isEmpty ||
-            f.displayName.toLowerCase().contains(_query.toLowerCase()) ||
-            f.pin.toLowerCase().contains(_query.toLowerCase()))
-        .toList();
+    final filtered = friendsState.friends;
 
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -52,38 +53,27 @@ class _FriendsPinDrawerScreenState extends State<FriendsPinDrawerScreen> {
           ),
           child: Column(
             children: [
-              // Header: back/close + search input + settings gear
+              // Header: QR scanner button left, close/back optional, settings gear right
               Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  KendaIconButton(
-                    icon: Icons.close_rounded,
-                    tooltip: 'Close drawer',
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: TextField(
-                      controller: _searchController,
-                      onChanged: (v) => setState(() => _query = v.trim()),
-                      style: KendaTypography.bodyMd(),
-                      decoration: InputDecoration(
-                        hintText: 'search',
-                        prefixIcon: const Icon(Icons.search_rounded,
-                            color: KendaColors.onSurfaceVariant, size: 20),
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(KendaRadii.full),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(KendaRadii.full),
-                          borderSide: BorderSide.none,
-                        ),
+                  Row(
+                    children: [
+                      KendaIconButton(
+                        key: const Key('drawer_qr_btn'),
+                        icon: Icons.qr_code_scanner_rounded,
+                        tooltip: 'QR code & scanner',
+                        onPressed: () =>
+                            _openQrSheet(context, user.pin, user.displayName),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      KendaIconButton(
+                        icon: Icons.close_rounded,
+                        tooltip: 'Close drawer',
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 10),
                   KendaIconButton(
                     icon: Icons.settings_rounded,
                     tooltip: 'Settings',
@@ -135,45 +125,6 @@ class _FriendsPinDrawerScreenState extends State<FriendsPinDrawerScreen> {
                     color: Colors.black, size: 20),
                 onPressed: () =>
                     Navigator.pushNamed(context, AppRoutes.addFriendPin),
-              ),
-              const SizedBox(height: 12),
-              // Incoming Requests row with `#FF0000` badge
-              KendaPressScale(
-                onTap: () =>
-                    Navigator.pushNamed(context, AppRoutes.incomingRequest),
-                child: KendaSquircleCard(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: friendsState.pendingRequestCount > 0
-                              ? KendaColors.primaryBright
-                              : KendaColors.surfaceHigh,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Center(
-                          child: Text(
-                            '${friendsState.pendingRequestCount}',
-                            style: KendaTypography.labelLg(Colors.white),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          'friend requests',
-                          style: KendaTypography.titleMd(),
-                        ),
-                      ),
-                      const Icon(Icons.chevron_right_rounded,
-                          color: KendaColors.onSurfaceVariant),
-                    ],
-                  ),
-                ),
               ),
               const SizedBox(height: 18),
               Align(

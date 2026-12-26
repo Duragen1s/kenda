@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../services/api_client.dart';
 import '../state/auth_provider.dart';
+import '../state/settings_provider.dart';
 import '../theme/kenda_colors.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
@@ -9,6 +10,7 @@ import '../widgets/kenda_avatar.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_pin_pill.dart';
 import '../widgets/kenda_press_scale.dart';
+import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
 /// Screen 14 — Edit Profile (avatar color/emoji picker, display name editor, `#PIN` display, save).
@@ -74,9 +76,107 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
+  void _openWallpaperSheet() {
+    final settings = context.read<SettingsProvider>();
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) => KendaSquircleSheet(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('change wallpaper', style: KendaTypography.headlineMd()),
+            const SizedBox(height: 4),
+            Text(
+              'shown behind your home screen',
+              style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
+            ),
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: KendaColors.wallpaperPresets.entries.map((entry) {
+                final selected = settings.wallpaperPreset == entry.key;
+                return KendaPressScale(
+                  onTap: () async {
+                    await settings.setWallpaperPreset(entry.key);
+                    if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                    if (mounted) {
+                      showKendaToast(context, 'wallpaper updated');
+                    }
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: entry.value,
+                          ),
+                          borderRadius: BorderRadius.circular(KendaRadii.md),
+                          border: Border.all(
+                            color: selected
+                                ? KendaColors.secondary
+                                : KendaColors.outlineVariant,
+                            width: selected ? 2.5 : 1,
+                          ),
+                        ),
+                        child: selected
+                            ? const Icon(Icons.check_rounded,
+                                color: KendaColors.secondary)
+                            : null,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        entry.key,
+                        style: KendaTypography.labelSm(
+                          selected
+                              ? KendaColors.secondary
+                              : KendaColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 18),
+            KendaPillButton(
+              label: 'reset to default',
+              variant: KendaButtonVariant.dark,
+              height: 48,
+              leading: const Icon(
+                Icons.restart_alt_rounded,
+                size: 18,
+                color: KendaColors.onSurface,
+              ),
+              onPressed: () async {
+                await settings.setWallpaperPreset('default');
+                if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                if (mounted) showKendaToast(context, 'wallpaper reset');
+              },
+            ),
+            const SizedBox(height: 8),
+            KendaPillButton(
+              label: 'close',
+              variant: KendaButtonVariant.ghost,
+              height: 46,
+              onPressed: () => Navigator.pop(sheetCtx),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthProvider>().currentOrDemoUser;
+    final settings = context.watch<SettingsProvider>();
 
     return Scaffold(
       backgroundColor: KendaColors.background,
@@ -235,6 +335,71 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           'friends will see this name when you talk live',
                           style: KendaTypography.bodySm(
                             KendaColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'change wallpaper',
+                          style: KendaTypography.labelMd(
+                            KendaColors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      KendaPressScale(
+                        onTap: _openWallpaperSheet,
+                        child: KendaSquircleCard(
+                          key: const Key('edit_wallpaper_btn'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 14),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: KendaColors.wallpaperPresets[
+                                            settings.wallpaperPreset] ??
+                                        KendaColors.wallpaperPresets['default']!,
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.circular(KendaRadii.sm),
+                                  border: Border.all(
+                                      color: KendaColors.outlineVariant),
+                                ),
+                                child: const Icon(
+                                  Icons.wallpaper_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'wallpaper: ${settings.wallpaperPreset}',
+                                      style: KendaTypography.titleMd(),
+                                    ),
+                                    Text(
+                                      'shown behind your home screen',
+                                      style: KendaTypography.bodySm(
+                                        KendaColors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                Icons.chevron_right_rounded,
+                                color: KendaColors.onSurfaceVariant,
+                              ),
+                            ],
                           ),
                         ),
                       ),

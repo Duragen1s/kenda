@@ -67,7 +67,7 @@ class AddFirstFriendScreen extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'you need at least 1 friend to accept your request',
+                'add at least 1 friend to start talking',
                 textAlign: TextAlign.center,
                 style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
               ),

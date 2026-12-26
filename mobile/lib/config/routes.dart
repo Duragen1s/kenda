@@ -14,11 +14,12 @@ class AppRoutes {
   static const String incomingRequest = '/requests'; // 10
   static const String liveCall = '/call'; // 11
   static const String friendOptions = '/friends/options'; // 12
-  static const String enterAge = '/onboarding/age'; // 13
-  static const String editProfile = '/settings/profile'; // 14
-  static const String powerMoves = '/settings/power-moves'; // 15
-  static const String legalStuff = '/settings/legal'; // 16
-  static const String sendFeedback = '/settings/feedback'; // 17
-  static const String dangerZone = '/settings/danger-zone'; // 18
-  static const String verifyOtp = '/auth/verify'; // 19
+  static const String enterAge = '/onboarding/age'; // 12
+  static const String editProfile = '/settings/profile'; // 13
+  static const String powerMoves = '/settings/power-moves'; // 14
+  static const String legalStuff = '/settings/legal'; // 15
+  static const String sendFeedback = '/settings/feedback'; // 16
+  static const String dangerZone = '/settings/danger-zone'; // 17
+  static const String verifyOtp = '/auth/verify'; // 18
+  static const String chooseUsername = '/onboarding/username'; // 19 (new)
 }

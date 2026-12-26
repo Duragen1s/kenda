@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import '../config/routes.dart';
@@ -11,41 +12,20 @@ import '../widgets/kenda_button.dart';
 import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
-/// Screen 18 — Danger Zone (log out confirmation, delete account with typed confirmation modal).
+/// Screen 17 — Danger Zone (log out & delete account with 5s safety countdown modal).
 class DangerZoneScreen extends StatelessWidget {
   const DangerZoneScreen({super.key});
 
   Future<void> _confirmLogout(BuildContext context) async {
     final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      builder: (_) => KendaSquircleSheet(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.logout_rounded,
-                size: 36, color: KendaColors.accentYellow),
-            const SizedBox(height: 10),
-            Text('are you sure?', style: KendaTypography.headlineMd()),
-            const SizedBox(height: 6),
-            Text(
-              'you can sign back in anytime.',
-              textAlign: TextAlign.center,
-              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 20),
-            KendaPillButton(
-              label: 'log out',
-              variant: KendaButtonVariant.primaryWhite,
-              onPressed: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 10),
-            KendaPillButton(
-              label: 'cancel',
-              variant: KendaButtonVariant.dark,
-              onPressed: () => Navigator.pop(context, false),
-            ),
-          ],
-        ),
+      builder: (_) => const _CountdownConfirmSheet(
+        icon: Icons.logout_rounded,
+        iconColor: KendaColors.accentYellow,
+        title: 'are you sure?',
+        message: 'you can sign back in anytime.',
+        actionLabel: 'log out',
+        isDestructive: false,
       ),
     );
     if (confirmed == true && context.mounted) {
@@ -63,63 +43,20 @@ class DangerZoneScreen extends StatelessWidget {
   }
 
   Future<void> _confirmDeleteAccount(BuildContext context) async {
-    final ctrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showModalBottomSheet<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (dialogContext, setLocalState) {
-          final canDelete = ctrl.text.trim().toUpperCase() == 'DELETE';
-          return Dialog(
-            backgroundColor: KendaColors.surfaceContainer,
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.delete_forever_rounded,
-                      color: KendaColors.error, size: 40),
-                  const SizedBox(height: 10),
-                  Text('delete account?', style: KendaTypography.headlineMd()),
-                  const SizedBox(height: 8),
-                  Text(
-                    'type DELETE to permanently erase your profile, friend list, and PIN.',
-                    textAlign: TextAlign.center,
-                    style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: ctrl,
-                    textAlign: TextAlign.center,
-                    textCapitalization: TextCapitalization.characters,
-                    style: KendaTypography.monoLg(KendaColors.error),
-                    decoration: const InputDecoration(hintText: 'DELETE'),
-                    onChanged: (_) => setLocalState(() {}),
-                  ),
-                  const SizedBox(height: 18),
-                  KendaPillButton(
-                    label: 'permanently delete',
-                    variant: KendaButtonVariant.red,
-                    enabled: canDelete,
-                    height: 48,
-                    onPressed: canDelete
-                        ? () => Navigator.pop(dialogContext, true)
-                        : null,
-                  ),
-                  const SizedBox(height: 8),
-                  KendaPillButton(
-                    label: 'cancel',
-                    variant: KendaButtonVariant.dark,
-                    height: 46,
-                    onPressed: () => Navigator.pop(dialogContext, false),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
+      isScrollControlled: true,
+      builder: (_) => const _CountdownConfirmSheet(
+        icon: Icons.delete_forever_rounded,
+        iconColor: KendaColors.error,
+        title: 'are you sure?',
+        message:
+            'permanently erase your profile, friend list, and PIN. this cannot be undone.',
+        actionLabel: 'delete account',
+        isDestructive: true,
+        requireDeleteWord: true,
       ),
     );
-    ctrl.dispose();
 
     if (confirmed == true && context.mounted) {
       await context.read<AuthProvider>().deleteAccount();
@@ -251,6 +188,134 @@ class DangerZoneScreen extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CountdownConfirmSheet extends StatefulWidget {
+  const _CountdownConfirmSheet({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.message,
+    required this.actionLabel,
+    required this.isDestructive,
+    this.requireDeleteWord = false,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String message;
+  final String actionLabel;
+  final bool isDestructive;
+  final bool requireDeleteWord;
+
+  @override
+  State<_CountdownConfirmSheet> createState() => _CountdownConfirmSheetState();
+}
+
+class _CountdownConfirmSheetState extends State<_CountdownConfirmSheet> {
+  static const int _initialSeconds = 5;
+  int _secondsLeft = _initialSeconds;
+  Timer? _timer;
+  final _deleteCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() {
+        if (_secondsLeft > 1) {
+          _secondsLeft -= 1;
+        } else {
+          _secondsLeft = 0;
+          t.cancel();
+        }
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _deleteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wordOk = !widget.requireDeleteWord ||
+        _deleteCtrl.text.trim().toUpperCase() == 'DELETE';
+    final canConfirm = _secondsLeft == 0 && wordOk;
+    final progress = (_initialSeconds - _secondsLeft) / _initialSeconds;
+
+    return Padding(
+      padding:
+          EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: KendaSquircleSheet(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(widget.icon, size: 36, color: widget.iconColor),
+            const SizedBox(height: 10),
+            Text(widget.title, style: KendaTypography.headlineMd()),
+            const SizedBox(height: 6),
+            Text(
+              widget.message,
+              textAlign: TextAlign.center,
+              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+            ),
+            if (widget.requireDeleteWord) ...[
+              const SizedBox(height: 14),
+              TextField(
+                controller: _deleteCtrl,
+                textAlign: TextAlign.center,
+                textCapitalization: TextCapitalization.characters,
+                style: KendaTypography.monoLg(KendaColors.error),
+                decoration: const InputDecoration(hintText: 'DELETE'),
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+            const SizedBox(height: 18),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(KendaRadii.full),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 4,
+                backgroundColor: KendaColors.surfaceHigh,
+                valueColor: AlwaysStoppedAnimation<Color>(
+                  widget.isDestructive
+                      ? KendaColors.primary
+                      : KendaColors.accentYellow,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            KendaPillButton(
+              key: const Key('danger_confirm_action_btn'),
+              label: _secondsLeft > 0
+                  ? '${widget.actionLabel} (${_secondsLeft}s)'
+                  : widget.actionLabel,
+              variant: widget.isDestructive
+                  ? KendaButtonVariant.red
+                  : KendaButtonVariant.primaryWhite,
+              enabled: canConfirm,
+              onPressed: canConfirm ? () => Navigator.pop(context, true) : null,
+            ),
+            const SizedBox(height: 10),
+            KendaPillButton(
+              label: 'cancel',
+              variant: KendaButtonVariant.dark,
+              onPressed: () => Navigator.pop(context, false),
             ),
           ],
         ),

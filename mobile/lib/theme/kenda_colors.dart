@@ -43,9 +43,29 @@ class KendaColors {
   static const Color outline = Color(0xFF636366);
   static const Color outlineVariant = Color(0xFF2C2C2E);
 
-  // Inverse (White Pills)
+  // Inverse (White Pills on Dark)
   static const Color inverseSurface = Color(0xFFFFFFFF);
   static const Color inverseOnSurface = Color(0xFF000000);
+
+  // Light Mode Surfaces (DESIGN.md light palette)
+  static const Color lightBackground = Color(0xFFFFFFFF);
+  static const Color lightSurfaceLow = Color(0xFFF2F2F7);
+  static const Color lightSurfaceContainer = Color(0xFFE5E5EA);
+  static const Color lightSurfaceHigh = Color(0xFFD1D1D6);
+  static const Color lightSurfaceHighest = Color(0xFFC7C7CC);
+  static const Color lightOnSurface = Color(0xFF000000);
+  static const Color lightOnSurfaceVariant = Color(0xFF636366);
+  static const Color lightOutline = Color(0xFF8E8E93);
+  static const Color lightOutlineVariant = Color(0xFFD1D1D6);
+
+  // Home Wallpaper Presets
+  static const Map<String, List<Color>> wallpaperPresets = {
+    'default': [Color(0xFF000000), Color(0xFF141414)],
+    'crimson': [Color(0xFF3A0000), Color(0xFF000000)],
+    'violet': [Color(0xFF2E1065), Color(0xFF09090B)],
+    'ocean': [Color(0xFF082F49), Color(0xFF000000)],
+    'emerald': [Color(0xFF052E16), Color(0xFF000000)],
+  };
 
   // Avatar Preset Palette
   static const List<Color> avatarPalette = [

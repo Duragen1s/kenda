@@ -138,8 +138,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final auth = context.watch<AuthProvider>();
     final settings = context.watch<SettingsProvider>();
 
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = settings.isDarkMode;
+
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: scheme.surface,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(
@@ -152,15 +155,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 KendaIconButton(
                   icon: Icons.chevron_left_rounded,
                   tooltip: 'Back',
+                  backgroundColor: scheme.surfaceContainer,
+                  iconColor: scheme.onSurface,
                   onPressed: () => Navigator.maybePop(context),
                 ),
                 const SizedBox(width: 12),
-                Text('settings', style: KendaTypography.headlineMd()),
+                Text(
+                  'settings',
+                  style: KendaTypography.headlineMd(scheme.onSurface),
+                ),
               ],
             ),
             const SizedBox(height: 18),
             // Profile Header
             KendaSquircleCard(
+              color: scheme.surfaceContainer,
               child: Row(
                 children: [
                   KendaAvatar(
@@ -174,13 +183,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(user.displayName,
-                            style: KendaTypography.headlineMd()),
+                        Text(
+                          user.displayName,
+                          style: KendaTypography.headlineMd(scheme.onSurface),
+                        ),
                         const SizedBox(height: 2),
                         Text(
                           'PIN: ${user.pin}',
                           style: KendaTypography.monoMd(
-                            KendaColors.onSurfaceVariant,
+                            scheme.onSurfaceVariant,
                           ),
                         ),
                       ],
@@ -208,6 +219,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ),
             const SizedBox(height: 16),
+            KendaToggleRow(
+              key: const Key('theme_toggle_row'),
+              icon: isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+              iconColor: isDark ? KendaColors.tertiary : KendaColors.accentYellow,
+              title: isDark ? 'dark theme' : 'light theme',
+              subtitle: 'switch between dark and light surfaces',
+              value: isDark,
+              activeColor: KendaColors.tertiary,
+              onChanged: settings.setDarkMode,
+            ),
+            const SizedBox(height: 10),
             _MenuRow(
               icon: Icons.edit_rounded,
               iconColor: KendaColors.accentBlue,
@@ -332,9 +354,13 @@ class _MenuRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final resolvedTitleColor =
+        titleColor == KendaColors.onSurface ? scheme.onSurface : titleColor;
     return KendaPressScale(
       onTap: onTap,
       child: KendaSquircleCard(
+        color: scheme.surfaceContainer,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
@@ -352,7 +378,10 @@ class _MenuRow extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: KendaTypography.titleMd(titleColor)),
+                  Text(
+                    title,
+                    style: KendaTypography.titleMd(resolvedTitleColor),
+                  ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 2),
                     Text(
@@ -360,15 +389,14 @@ class _MenuRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: KendaTypography.bodySm(
-                        KendaColors.onSurfaceVariant,
+                        scheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right_rounded,
-                color: KendaColors.onSurfaceVariant),
+            Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
           ],
         ),
       ),

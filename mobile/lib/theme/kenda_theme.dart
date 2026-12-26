@@ -132,4 +132,101 @@ class KendaTheme {
       ),
     );
   }
+
+  static ThemeData get light {
+    const scheme = ColorScheme.light(
+      primary: KendaColors.primary,
+      onPrimary: KendaColors.onPrimary,
+      primaryContainer: KendaColors.primaryContainer,
+      onPrimaryContainer: KendaColors.onPrimary,
+      secondary: KendaColors.secondary,
+      onSecondary: KendaColors.onSecondary,
+      secondaryContainer: KendaColors.secondaryLightContainer,
+      onSecondaryContainer: Color(0xFF0A0A0A),
+      tertiary: KendaColors.tertiary,
+      onTertiary: KendaColors.onTertiary,
+      tertiaryContainer: KendaColors.tertiaryContainer,
+      onTertiaryContainer: KendaColors.onTertiary,
+      error: KendaColors.errorLight,
+      onError: Color(0xFF212121),
+      errorContainer: Color(0xFFFFDAD6),
+      onErrorContainer: KendaColors.errorContainer,
+      surface: KendaColors.lightBackground,
+      onSurface: KendaColors.lightOnSurface,
+      onSurfaceVariant: KendaColors.lightOnSurfaceVariant,
+      outline: KendaColors.lightOutline,
+      outlineVariant: KendaColors.lightOutlineVariant,
+      surfaceContainerLowest: KendaColors.lightBackground,
+      surfaceContainerLow: KendaColors.lightSurfaceLow,
+      surfaceContainer: KendaColors.lightSurfaceContainer,
+      surfaceContainerHigh: KendaColors.lightSurfaceHigh,
+      surfaceContainerHighest: KendaColors.lightSurfaceHighest,
+      inverseSurface: KendaColors.background,
+      onInverseSurface: KendaColors.onSurface,
+      inversePrimary: KendaColors.primary,
+    );
+
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.light,
+      colorScheme: scheme,
+      scaffoldBackgroundColor: KendaColors.lightBackground,
+      canvasColor: KendaColors.lightSurfaceContainer,
+      textTheme: KendaTypography.lightTextTheme,
+      splashColor: Colors.black12,
+      highlightColor: Colors.black12,
+      dividerColor: KendaColors.lightOutlineVariant,
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: KendaColors.lightBackground,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(KendaRadii.xl),
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: KendaColors.lightBackground,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(KendaRadii.lg),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: KendaColors.lightSurfaceLow,
+        hintStyle: KendaTypography.bodyLg(KendaColors.lightOnSurfaceVariant),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(KendaRadii.md),
+          borderSide: BorderSide.none,
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(KendaRadii.md),
+          borderSide: const BorderSide(color: KendaColors.lightOutlineVariant),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(KendaRadii.md),
+          borderSide:
+              const BorderSide(color: KendaColors.lightOnSurface, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(KendaRadii.md),
+          borderSide: const BorderSide(color: KendaColors.errorLight),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (states) => KendaColors.onPrimary,
+        ),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return KendaColors.secondary;
+          }
+          return KendaColors.lightSurfaceHighest;
+        }),
+        trackOutlineColor: WidgetStateProperty.all(Colors.transparent),
+      ),
+    );
+  }
 }
