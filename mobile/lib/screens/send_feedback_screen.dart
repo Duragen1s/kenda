@@ -4,14 +4,16 @@ import '../config/env.dart';
 import '../services/api_client.dart';
 import '../state/auth_provider.dart';
 import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_press_scale.dart';
 import '../widgets/kenda_toast.dart';
 import '../widgets/kenda_toggle_row.dart';
+import '../widgets/kenda_top_bar.dart';
 
-/// Screen 17 — Send Feedback (topic chips, note input, diagnostics toggle, submit confirmation).
+/// Screen 16 — Send Feedback (topic chips, note input, diagnostics toggle, submit confirmation).
 class SendFeedbackScreen extends StatefulWidget {
   const SendFeedbackScreen({super.key});
 
@@ -60,7 +62,7 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
         showKendaToast(
           context,
           e.message,
-          backgroundColor: KendaColors.error,
+          backgroundColor: context.kenda.danger,
           textColor: Colors.white,
         );
       }
@@ -71,10 +73,11 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final user = context.watch<AuthProvider>().currentOrDemoUser;
 
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: p.bgCanvas,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -83,42 +86,19 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
           ),
           child: Column(
             children: [
-              Row(
-                children: [
-                  KendaIconButton(
-                    icon: Icons.chevron_left_rounded,
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
-                ],
-              ),
+              const KendaTopBar(title: 'send feedback'),
               Expanded(
                 child: ListView(
                   children: [
                     const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        const Icon(Icons.favorite_rounded,
-                            color: KendaColors.primaryBright, size: 28),
-                        const SizedBox(width: 8),
-                        Text('send feedback',
-                            style: KendaTypography.displayLgMobile()),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
                     Text(
                       'tell us what you love or what feels broken',
-                      style: KendaTypography.bodyMd(
-                        KendaColors.onSurfaceVariant,
-                      ),
+                      textAlign: TextAlign.center,
+                      style: KendaTypography.bodyMd(p.textSecondary),
                     ),
                     const SizedBox(height: 22),
-                    Text(
-                      'topic',
-                      style: KendaTypography.labelMd(
-                        KendaColors.onSurfaceVariant,
-                      ),
-                    ),
+                    Text('topic',
+                        style: KendaTypography.labelMd(p.textSecondary)),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
@@ -131,23 +111,17 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 16, vertical: 10),
                             decoration: BoxDecoration(
-                              color: selected
-                                  ? KendaColors.inverseSurface
-                                  : KendaColors.surfaceContainer,
+                              color: selected ? p.inverseBg : p.bgSurface,
                               borderRadius:
                                   BorderRadius.circular(KendaRadii.full),
                               border: Border.all(
-                                color: selected
-                                    ? Colors.white
-                                    : KendaColors.outlineVariant,
+                                color: selected ? p.inverseBg : p.borderSubtle,
                               ),
                             ),
                             child: Text(
                               t,
                               style: KendaTypography.labelLg(
-                                selected
-                                    ? KendaColors.inverseOnSurface
-                                    : KendaColors.onSurface,
+                                selected ? p.inverseFg : p.textPrimary,
                               ),
                             ),
                           ),
@@ -155,18 +129,14 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
                       }).toList(),
                     ),
                     const SizedBox(height: 22),
-                    Text(
-                      'your note',
-                      style: KendaTypography.labelMd(
-                        KendaColors.onSurfaceVariant,
-                      ),
-                    ),
+                    Text('your note',
+                        style: KendaTypography.labelMd(p.textSecondary)),
                     const SizedBox(height: 10),
                     TextField(
                       controller: _noteController,
                       maxLines: 5,
                       maxLength: 500,
-                      style: KendaTypography.bodyLg(),
+                      style: KendaTypography.bodyLg(p.textPrimary),
                       decoration: const InputDecoration(
                         hintText: 'write your message...',
                         alignLabelWithHint: true,
@@ -175,13 +145,12 @@ class _SendFeedbackScreenState extends State<SendFeedbackScreen> {
                     const SizedBox(height: 12),
                     KendaToggleRow(
                       icon: Icons.bug_report_rounded,
-                      iconColor: KendaColors.accentBlue,
+                      iconColor: p.accentInfo,
                       title: 'include diagnostics',
                       subtitle:
                           'v${KendaEnv.appVersion} (${KendaEnv.buildNumber}) · ${user.displayName}',
                       value: _includeDiagnostics,
-                      onChanged: (v) =>
-                          setState(() => _includeDiagnostics = v),
+                      onChanged: (v) => setState(() => _includeDiagnostics = v),
                     ),
                   ],
                 ),

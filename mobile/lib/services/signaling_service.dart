@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+enum SignalingConnectionState { disconnected, connecting, connected }
+
 /// Typed Socket.IO signaling event emitted by the KENDA backend.
 class SignalingEvent {
   const SignalingEvent(this.name, this.payload);
@@ -9,20 +11,36 @@ class SignalingEvent {
   final Map<String, dynamic> payload;
 }
 
-/// Real-time Socket.IO signaling client matching ARCHITECTURE.md §6.
+/// Real-time Socket.IO signaling client matching backend contract + Phase 6 events.
 class SignalingService {
   io.Socket? _socket;
-  bool _connected = false;
+  SignalingConnectionState _connectionState =
+      SignalingConnectionState.disconnected;
   final StreamController<SignalingEvent> _eventsController =
       StreamController<SignalingEvent>.broadcast();
+  final StreamController<SignalingConnectionState> _connectionController =
+      StreamController<SignalingConnectionState>.broadcast();
 
   Stream<SignalingEvent> get events => _eventsController.stream;
-  bool get isConnected => _connected;
+  Stream<SignalingConnectionState> get connectionStateStream =>
+      _connectionController.stream;
+  SignalingConnectionState get connectionState => _connectionState;
+  bool get isConnected =>
+      _connectionState == SignalingConnectionState.connected;
+
+  void _setConnectionState(SignalingConnectionState next) {
+    if (_connectionState == next) return;
+    _connectionState = next;
+    if (!_connectionController.isClosed) {
+      _connectionController.add(next);
+    }
+  }
 
   static const List<String> _inboundEvents = [
     'presence:update',
     'ptt:start',
     'ptt:stop',
+    'ping:emoji',
     'call:invite',
     'call:accept',
     'call:decline',
@@ -41,6 +59,7 @@ class SignalingService {
     disconnect();
     if (token.isEmpty) return;
 
+    _setConnectionState(SignalingConnectionState.connecting);
     try {
       final socket = io.io(
         baseUrl,
@@ -54,17 +73,21 @@ class SignalingService {
       );
 
       socket.onConnect((_) {
-        _connected = true;
+        _setConnectionState(SignalingConnectionState.connected);
         _eventsController.add(const SignalingEvent('connected', {}));
       });
 
       socket.onDisconnect((_) {
-        _connected = false;
+        _setConnectionState(SignalingConnectionState.disconnected);
         _eventsController.add(const SignalingEvent('disconnected', {}));
       });
 
+      socket.io.on('reconnect_attempt', (_) {
+        _setConnectionState(SignalingConnectionState.connecting);
+      });
+
       socket.onConnectError((err) {
-        _connected = false;
+        _setConnectionState(SignalingConnectionState.disconnected);
         if (kDebugMode) {
           debugPrint('KENDA signaling connect error: $err');
         }
@@ -82,6 +105,7 @@ class SignalingService {
       _socket = socket;
       socket.connect();
     } catch (e) {
+      _setConnectionState(SignalingConnectionState.disconnected);
       if (kDebugMode) {
         debugPrint('KENDA signaling unavailable: $e');
       }
@@ -89,7 +113,7 @@ class SignalingService {
   }
 
   void disconnect() {
-    _connected = false;
+    _setConnectionState(SignalingConnectionState.disconnected);
     final s = _socket;
     _socket = null;
     if (s != null) {
@@ -102,7 +126,7 @@ class SignalingService {
   void _emit(String event, Map<String, dynamic> payload,
       [void Function(dynamic)? ack]) {
     final s = _socket;
-    if (s == null || !_connected) return;
+    if (s == null || !isConnected) return;
     if (ack != null) {
       s.emitWithAck(event, payload, ack: ack);
     } else {
@@ -113,20 +137,39 @@ class SignalingService {
   void updatePresence(String status) =>
       _emit('presence:update', {'status': status});
 
-  void pttStart({required String toUserId, String? sessionId, void Function(dynamic)? ack}) =>
-      _emit('ptt:start', {
-        'toUserId': toUserId,
-        'sessionId': ?sessionId,
-      }, ack);
+  void pttStart({
+    required String toUserId,
+    String? sessionId,
+    void Function(dynamic)? ack,
+  }) =>
+      _emit(
+        'ptt:start',
+        {
+          'toUserId': toUserId,
+          'sessionId': ?sessionId,
+        },
+        ack,
+      );
 
   void pttStop({required String toUserId, required String sessionId}) =>
       _emit('ptt:stop', {'toUserId': toUserId, 'sessionId': sessionId});
 
-  void callInvite({required String toUserId, String? callId, void Function(dynamic)? ack}) =>
-      _emit('call:invite', {
-        'toUserId': toUserId,
-        'callId': ?callId,
-      }, ack);
+  void sendEmojiPing({required String toUserId, required String emoji}) =>
+      _emit('ping:emoji', {'toUserId': toUserId, 'emoji': emoji});
+
+  void callInvite({
+    required String toUserId,
+    String? callId,
+    void Function(dynamic)? ack,
+  }) =>
+      _emit(
+        'call:invite',
+        {
+          'toUserId': toUserId,
+          'callId': ?callId,
+        },
+        ack,
+      );
 
   void callAccept({required String callId, required String toUserId}) =>
       _emit('call:accept', {'callId': callId, 'toUserId': toUserId});
@@ -176,5 +219,6 @@ class SignalingService {
   void dispose() {
     disconnect();
     _eventsController.close();
+    _connectionController.close();
   }
 }

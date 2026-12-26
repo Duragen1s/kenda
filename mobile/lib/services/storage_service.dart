@@ -1,13 +1,18 @@
 import 'dart:convert';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/env.dart';
+import '../models/mute.dart';
 import '../models/user.dart';
 
-/// Persistent local storage backed by SharedPreferences.
+/// Persistent local storage backed by FlutterSecureStorage (for auth tokens)
+/// with clean fallback to SharedPreferences in tests / unsupported platforms.
 class StorageService {
-  StorageService([this._prefs]);
+  StorageService([this._prefs, FlutterSecureStorage? secureStorage])
+      : _secure = secureStorage ?? const FlutterSecureStorage();
 
   SharedPreferences? _prefs;
+  final FlutterSecureStorage _secure;
 
   static const _kToken = 'kenda_auth_token';
   static const _kUser = 'kenda_cached_user';
@@ -22,6 +27,10 @@ class StorageService {
   static const _kNotifPermission = 'kenda_perm_notif';
   static const _kBgPermission = 'kenda_perm_bg';
   static const _kDarkMode = 'kenda_dark_mode';
+  static const _kThemeMode = 'kenda_theme_mode';
+  static const _kAccentPreset = 'kenda_accent_preset';
+  static const _kPttMode = 'kenda_ptt_mode';
+  static const _kQuietHours = 'kenda_quiet_hours';
   static const _kWallpaperPreset = 'kenda_wallpaper_preset';
   static const _kUsername = 'kenda_username';
 
@@ -29,11 +38,31 @@ class StorageService {
     return _prefs ??= await SharedPreferences.getInstance();
   }
 
-  Future<String?> getToken() async => (await _instance).getString(_kToken);
+  Future<String?> getToken() async {
+    try {
+      final secureVal = await _secure.read(key: _kToken);
+      if (secureVal != null && secureVal.isNotEmpty) return secureVal;
+    } catch (_) {
+      // Fallback to SharedPreferences on platforms without keyring/keystore or in widget tests.
+    }
+    return (await _instance).getString(_kToken);
+  }
 
   Future<void> setToken(String? token) async {
     final p = await _instance;
     if (token == null || token.isEmpty) {
+      try {
+        await _secure.delete(key: _kToken);
+      } catch (_) {}
+      await p.remove(_kToken);
+      return;
+    }
+    var storedSecurely = false;
+    try {
+      await _secure.write(key: _kToken, value: token);
+      storedSecurely = true;
+    } catch (_) {}
+    if (storedSecurely) {
       await p.remove(_kToken);
     } else {
       await p.setString(_kToken, token);
@@ -129,6 +158,45 @@ class StorageService {
   Future<bool> getDarkMode() => getBool(_kDarkMode, fallback: true);
   Future<void> setDarkMode(bool v) => setBool(_kDarkMode, v);
 
+  Future<String> getThemeMode() async {
+    final p = await _instance;
+    final raw = p.getString(_kThemeMode);
+    if (raw == 'dark' || raw == 'light' || raw == 'system') return raw!;
+    final legacyDark = p.getBool(_kDarkMode) ?? true;
+    return legacyDark ? 'dark' : 'light';
+  }
+
+  Future<void> setThemeMode(String mode) async {
+    final p = await _instance;
+    final normalized = (mode == 'light' || mode == 'system') ? mode : 'dark';
+    await p.setString(_kThemeMode, normalized);
+    await p.setBool(_kDarkMode, normalized != 'light');
+  }
+
+  Future<String> getAccentPreset() async =>
+      (await _instance).getString(_kAccentPreset) ?? 'red';
+  Future<void> setAccentPreset(String preset) async =>
+      (await _instance).setString(_kAccentPreset, preset);
+
+  Future<String> getPttMode() async =>
+      (await _instance).getString(_kPttMode) ?? 'hold';
+  Future<void> setPttMode(String mode) async =>
+      (await _instance).setString(_kPttMode, mode == 'toggle' ? 'toggle' : 'hold');
+
+  Future<QuietHoursConfig> getQuietHours() async {
+    final raw = (await _instance).getString(_kQuietHours);
+    if (raw == null || raw.isEmpty) return const QuietHoursConfig();
+    try {
+      return QuietHoursConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return const QuietHoursConfig();
+    }
+  }
+
+  Future<void> setQuietHours(QuietHoursConfig config) async {
+    await (await _instance).setString(_kQuietHours, jsonEncode(config.toJson()));
+  }
+
   Future<String> getWallpaperPreset() async =>
       (await _instance).getString(_kWallpaperPreset) ?? 'default';
   Future<void> setWallpaperPreset(String v) async =>
@@ -140,6 +208,9 @@ class StorageService {
       (await _instance).setString(_kUsername, v);
 
   Future<void> clearSession() async {
+    try {
+      await _secure.delete(key: _kToken);
+    } catch (_) {}
     final p = await _instance;
     await p.remove(_kToken);
     await p.remove(_kUser);

@@ -5,6 +5,7 @@ import {
   badRequest,
   forbidden,
   gone,
+  notFound,
   tooManyRequests,
   unauthorized,
 } from '../lib/errors.js';
@@ -14,10 +15,20 @@ import {
   validateChannelAndTarget,
   validateDeviceLabel,
   validateDisplayName,
+  validateId,
   validateOtpCode,
 } from '../lib/validation.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { createIpRateLimiter } from '../middleware/rateLimit.js';
+
+function fallbackDeviceLabel(req, explicitLabel) {
+  if (explicitLabel) return explicitLabel;
+  const ua = req.headers?.['user-agent'];
+  if (typeof ua === 'string' && ua.trim() !== '') {
+    return ua.trim().slice(0, 80);
+  }
+  return null;
+}
 
 function defaultDisplayName(channel, target) {
   if (channel === 'email') {
@@ -117,7 +128,10 @@ export function createAuthRouter({ config, repos, otpRateLimiter, signaling, lim
       });
     }
 
-    const { token, session } = repos.sessions.create(user.id, deviceLabel);
+    const { token, session } = repos.sessions.create(
+      user.id,
+      fallbackDeviceLabel(req, deviceLabel),
+    );
 
     res.status(200).json({
       token,
@@ -185,7 +199,10 @@ export function createAuthRouter({ config, repos, otpRateLimiter, signaling, lim
       });
     }
 
-    const { token, session } = repos.sessions.create(user.id, deviceLabel);
+    const { token, session } = repos.sessions.create(
+      user.id,
+      fallbackDeviceLabel(req, deviceLabel),
+    );
 
     res.status(200).json({
       token,
@@ -220,6 +237,47 @@ export function createAuthRouter({ config, repos, otpRateLimiter, signaling, lim
         globalMuted: globalMute.active,
         globalMuteExpiresAt: globalMute.expiresAt,
       },
+    });
+  });
+
+  router.get('/sessions', requireAuth, (req, res) => {
+    const currentId = req.auth.session.id;
+    const rows = repos.sessions.listActiveForUser(req.auth.user.id);
+    const sessions = rows.map((s) => ({
+      id: s.id,
+      userAgent: s.deviceLabel ?? null,
+      label: s.deviceLabel ?? null,
+      createdAt: s.createdAt,
+      lastUsedAt: s.lastUsedAt,
+      expiresAt: s.expiresAt,
+      isCurrent: s.id === currentId,
+    }));
+    res.status(200).json({ sessions });
+  });
+
+  router.delete('/sessions/:id', requireAuth, (req, res) => {
+    const sessionId = validateId(req.params.id, 'id');
+    const revoked = repos.sessions.revokeOwnedById(req.auth.user.id, sessionId);
+    if (!revoked) {
+      throw notFound('SESSION_NOT_FOUND', 'active session not found');
+    }
+    signaling.disconnectSession(sessionId);
+    res.status(200).json({
+      revoked: true,
+      id: sessionId,
+      wasCurrent: sessionId === req.auth.session.id,
+    });
+  });
+
+  router.delete('/sessions', requireAuth, (req, res) => {
+    const currentId = req.auth.session.id;
+    const revokedIds = repos.sessions.revokeOtherSessions(req.auth.user.id, currentId);
+    for (const id of revokedIds) {
+      signaling.disconnectSession(id);
+    }
+    res.status(200).json({
+      revokedCount: revokedIds.length,
+      keptSessionId: currentId,
     });
   });
 

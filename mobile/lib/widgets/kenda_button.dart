@@ -1,12 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import 'kenda_press_scale.dart';
 
 enum KendaButtonVariant { primaryWhite, dark, red, purple, ghost }
 
-/// Full-pill button (`9999px`) matching DESIGN.md button-primary specs.
+/// Full-pill button (`9999px`) matching Stitch button-primary specs, theme-aware via KendaPalette.
 class KendaPillButton extends StatelessWidget {
   const KendaPillButton({
     super.key,
@@ -33,32 +34,33 @@ class KendaPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final isDisabled = !enabled || onPressed == null || loading;
     final (bg, fg, border) = switch (variant) {
       KendaButtonVariant.primaryWhite => (
-          KendaColors.inverseSurface,
-          KendaColors.inverseOnSurface,
+          p.inverseBg,
+          p.inverseFg,
           null,
         ),
       KendaButtonVariant.dark => (
-          KendaColors.surfaceHigh,
-          KendaColors.onSurface,
-          const BorderSide(color: KendaColors.outlineVariant),
+          p.bgSurfaceElevated,
+          p.textPrimary,
+          BorderSide(color: p.borderSubtle),
         ),
       KendaButtonVariant.red => (
-          KendaColors.primary,
+          p.brandPrimary,
           KendaColors.onPrimary,
           null,
         ),
       KendaButtonVariant.purple => (
-          KendaColors.tertiary,
+          p.actionMute,
           KendaColors.onTertiary,
           null,
         ),
       KendaButtonVariant.ghost => (
           Colors.transparent,
-          KendaColors.onSurface,
-          BorderSide(color: KendaColors.onSurface.withValues(alpha: 0.25)),
+          p.textPrimary,
+          BorderSide(color: p.textPrimary.withValues(alpha: 0.25)),
         ),
     };
 
@@ -126,8 +128,8 @@ class KendaIconButton extends StatelessWidget {
     super.key,
     required this.icon,
     required this.onPressed,
-    this.backgroundColor = KendaColors.surfaceContainer,
-    this.iconColor = KendaColors.onSurface,
+    this.backgroundColor,
+    this.iconColor,
     this.size = 44,
     this.iconSize = 22,
     this.borderColor,
@@ -136,8 +138,8 @@ class KendaIconButton extends StatelessWidget {
 
   final IconData icon;
   final VoidCallback? onPressed;
-  final Color backgroundColor;
-  final Color iconColor;
+  final Color? backgroundColor;
+  final Color? iconColor;
   final double size;
   final double iconSize;
   final Color? borderColor;
@@ -145,6 +147,7 @@ class KendaIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final btn = KendaPressScale(
       onTap: onPressed,
       pressedScale: 0.92,
@@ -153,11 +156,11 @@ class KendaIconButton extends StatelessWidget {
         width: size,
         height: size,
         decoration: BoxDecoration(
-          color: backgroundColor,
+          color: backgroundColor ?? p.bgSurface,
           shape: BoxShape.circle,
           border: borderColor != null ? Border.all(color: borderColor!) : null,
         ),
-        child: Icon(icon, color: iconColor, size: iconSize),
+        child: Icon(icon, color: iconColor ?? p.textPrimary, size: iconSize),
       ),
     );
     if (tooltip != null) {

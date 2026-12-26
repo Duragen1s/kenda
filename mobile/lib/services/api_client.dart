@@ -20,7 +20,7 @@ class ApiException implements Exception {
   String toString() => 'ApiException($code, $statusCode): $message';
 }
 
-/// REST API client implementing every endpoint in ARCHITECTURE.md §5.
+/// REST API client implementing all KENDA backend endpoints including Phase 6 additions.
 class KendaApiClient {
   KendaApiClient({
     String? baseUrl,
@@ -81,7 +81,7 @@ class KendaApiClient {
       }
           .timeout(KendaEnv.apiTimeout);
     } catch (e) {
-      throw ApiException(
+      throw const ApiException(
         code: 'NETWORK_UNAVAILABLE',
         message: 'server unreachable',
         isNetworkError: true,
@@ -101,7 +101,9 @@ class KendaApiClient {
     }
 
     final errObj = decoded['error'];
-    final code = errObj is Map ? (errObj['code'] ?? 'HTTP_ERROR').toString() : 'HTTP_${response.statusCode}';
+    final code = errObj is Map
+        ? (errObj['code'] ?? 'HTTP_ERROR').toString()
+        : 'HTTP_${response.statusCode}';
     final msg = errObj is Map
         ? (errObj['message'] ?? 'something went wrong').toString()
         : 'request failed (${response.statusCode})';
@@ -170,12 +172,28 @@ class KendaApiClient {
 
   Future<Map<String, dynamic>> me() => _send('GET', '/api/auth/me');
 
-  // Profile & Age Gate
+  // Sessions (Phase 6)
+  Future<Map<String, dynamic>> getSessions() =>
+      _send('GET', '/api/auth/sessions');
+
+  Future<Map<String, dynamic>> revokeSession(String sessionId) =>
+      _send('DELETE', '/api/auth/sessions/$sessionId');
+
+  Future<Map<String, dynamic>> revokeOtherSessions() =>
+      _send('DELETE', '/api/auth/sessions');
+
+  // Profile, Username & Age Gate
+  Future<Map<String, dynamic>> checkUsername(String username) =>
+      _send('GET', '/api/users/check-username', query: {'username': username});
+
   Future<Map<String, dynamic>> updateAge(int age) =>
       _send('PATCH', '/api/users/me/age', body: {'age': age});
 
   Future<Map<String, dynamic>> updateProfile({
     String? displayName,
+    String? username,
+    String? statusText,
+    bool? discoverableByUsername,
     String? avatarUrl,
     bool clearAvatarUrl = false,
     String? avatarColor,
@@ -183,6 +201,11 @@ class KendaApiClient {
   }) {
     final body = <String, dynamic>{};
     if (displayName != null) body['displayName'] = displayName;
+    if (username != null) body['username'] = username;
+    if (statusText != null) body['statusText'] = statusText;
+    if (discoverableByUsername != null) {
+      body['discoverableByUsername'] = discoverableByUsername;
+    }
     if (clearAvatarUrl) {
       body['avatarUrl'] = null;
     } else if (avatarUrl != null) {
@@ -193,14 +216,34 @@ class KendaApiClient {
     return _send('PATCH', '/api/users/me', body: body);
   }
 
+  Future<Map<String, dynamic>> rotatePin() =>
+      _send('POST', '/api/users/me/rotate-pin', body: {});
+
+  Future<Map<String, dynamic>> exportMyData() =>
+      _send('GET', '/api/users/me/export');
+
   Future<Map<String, dynamic>> deleteAccount() =>
       _send('DELETE', '/api/users/me', body: {});
 
-  // Friends & PIN Lookup
+  // Friends, Lookup & Metadata
   Future<Map<String, dynamic>> lookupByPin(String pin) =>
       _send('GET', '/api/users/lookup', query: {'pin': pin});
 
+  Future<Map<String, dynamic>> lookupByUsername(String username) =>
+      _send('GET', '/api/users/lookup', query: {'username': username});
+
   Future<Map<String, dynamic>> getFriends() => _send('GET', '/api/friends');
+
+  Future<Map<String, dynamic>> updateFriend({
+    required String friendId,
+    bool? isFavorite,
+    String? nickname,
+  }) {
+    final body = <String, dynamic>{};
+    if (isFavorite != null) body['isFavorite'] = isFavorite;
+    if (nickname != null) body['nickname'] = nickname;
+    return _send('PATCH', '/api/friends/$friendId', body: body);
+  }
 
   Future<Map<String, dynamic>> removeFriend(String friendId) =>
       _send('DELETE', '/api/friends/$friendId');
@@ -217,18 +260,31 @@ class KendaApiClient {
   Future<Map<String, dynamic>> declineRequest(String requestId) =>
       _send('POST', '/api/requests/$requestId/decline', body: {});
 
-  // Mutes, Blocks, Reports
+  // Activity Timeline (Phase 6)
+  Future<Map<String, dynamic>> getActivity({
+    String filter = 'all',
+    int limit = 50,
+  }) =>
+      _send(
+        'GET',
+        '/api/activity',
+        query: {'filter': filter, 'limit': limit.toString()},
+      );
+
+  // Mutes, Quiet Hours, Blocks, Reports
   Future<Map<String, dynamic>> getMutes() => _send('GET', '/api/mutes');
 
   Future<Map<String, dynamic>> setMute({
     required String scope,
     String? friendId,
     int? durationMinutes,
+    Map<String, dynamic>? quietHours,
   }) =>
       _send('PUT', '/api/mutes', body: {
         'scope': scope,
         'friendId': ?friendId,
         'durationMinutes': durationMinutes,
+        'quietHours': ?quietHours,
       });
 
   Future<Map<String, dynamic>> unmuteGlobal() =>

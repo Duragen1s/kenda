@@ -7,6 +7,7 @@ import '../state/auth_provider.dart';
 import '../state/friends_provider.dart';
 import '../state/settings_provider.dart';
 import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_button.dart';
@@ -14,7 +15,10 @@ import '../widgets/kenda_logo.dart';
 import '../widgets/kenda_press_scale.dart';
 import '../widgets/kenda_toast.dart';
 
-/// Screen 07 — Sign-In Selection (Apple / Google / TikTok demo-labeled + phone/email).
+/// Screen 07 — Sign-In Selection matching Google Stitch:
+/// Pure red gradient, circled `?` top-right, centered white `KendaLogo` ONLY,
+/// white pills (`Sign in with Apple`, `Sign in with Google`), dark-red translucent
+/// `use phone or email`, and bottom centered white `×` close icon.
 class SignInSelectionScreen extends StatefulWidget {
   const SignInSelectionScreen({super.key});
 
@@ -36,7 +40,9 @@ class _SignInSelectionScreenState extends State<SignInSelectionScreen> {
         provider: provider,
         preferDemo: settings.demoMode,
       );
-      await friends.refresh(preferDemo: settings.demoMode || auth.isDemoActive);
+      await friends.refresh(
+        preferDemo: settings.demoMode || auth.isDemoActive,
+      );
       if (!mounted) return;
       showKendaToast(context, 'signed in (demo mode)');
       if (user.age == null || user.ageTier == AgeTier.unverified) {
@@ -56,11 +62,12 @@ class _SignInSelectionScreenState extends State<SignInSelectionScreen> {
       }
     } on ApiException catch (e) {
       if (mounted) {
+        final p = context.kenda;
         showKendaToast(
           context,
           e.message,
-          backgroundColor: KendaColors.surfaceContainer,
-          textColor: KendaColors.onSurface,
+          backgroundColor: p.bgSurface,
+          textColor: p.textPrimary,
         );
       }
     } finally {
@@ -69,6 +76,7 @@ class _SignInSelectionScreenState extends State<SignInSelectionScreen> {
   }
 
   void _showHelpSheet() {
+    final p = context.kenda;
     showModalBottomSheet<void>(
       context: context,
       builder: (_) => Padding(
@@ -77,11 +85,14 @@ class _SignInSelectionScreenState extends State<SignInSelectionScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('need help signing in?', style: KendaTypography.headlineMd()),
+            Text(
+              'need help signing in?',
+              style: KendaTypography.headlineMd(p.textPrimary),
+            ),
             const SizedBox(height: 8),
             Text(
-              'Apple, Google, and TikTok buttons use local dev/demo sign-in with no paid developer keys required. you can also test email or phone OTP flow.',
-              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+              'Apple and Google buttons use local dev/demo sign-in with no paid developer keys required. you can also use email or phone OTP flow.',
+              style: KendaTypography.bodyMd(p.textSecondary),
             ),
             const SizedBox(height: 20),
             KendaPillButton(
@@ -98,103 +109,119 @@ class _SignInSelectionScreenState extends State<SignInSelectionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: KendaColors.primary,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: KendaSpacing.pageMargin,
-            vertical: KendaSpacing.md,
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              KendaColors.primary,
+              KendaColors.primary,
+              KendaColors.primaryContainer,
+            ],
           ),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  KendaIconButton(
-                    icon: Icons.help_outline_rounded,
-                    backgroundColor: Colors.black.withValues(alpha: 0.22),
-                    iconColor: KendaColors.onPrimary,
-                    tooltip: 'Help',
-                    onPressed: _showHelpSheet,
-                  ),
-                ],
-              ),
-              Expanded(
-                child: SingleChildScrollView(
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 24),
-                      const KendaLogo(size: 108),
-                      const SizedBox(height: 12),
-                      Text(
-                        'KENDA',
-                        style: KendaTypography.displayLg(KendaColors.onPrimary)
-                            .copyWith(letterSpacing: 1.0),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: KendaSpacing.pageMargin,
+                  vertical: KendaSpacing.md,
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        KendaPressScale(
+                          onTap: _showHelpSheet,
+                          semanticLabel: 'Help',
+                          child: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: KendaColors.onPrimary,
+                                width: 2,
+                              ),
+                            ),
+                            child: Center(
+                              child: Text(
+                                '?',
+                                style: KendaTypography.titleMd(
+                                  KendaColors.onPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(flex: 2),
+                    // Stitch Screen 07: ONLY centered white KendaLogo (no text below)
+                    const KendaLogo(size: 112),
+                    const Spacer(flex: 3),
+                    KendaPillButton(
+                      label: 'Sign in with Apple',
+                      loading: _busy,
+                      leading: const Icon(
+                        Icons.apple_rounded,
+                        color: Colors.black,
+                        size: 22,
                       ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 5),
+                      onPressed: () => _handleDemoProvider('apple'),
+                    ),
+                    const SizedBox(height: 12),
+                    KendaPillButton(
+                      label: 'Sign in with Google',
+                      loading: _busy,
+                      leading: const Icon(
+                        Icons.g_mobiledata_rounded,
+                        color: Colors.black,
+                        size: 28,
+                      ),
+                      onPressed: () => _handleDemoProvider('google'),
+                    ),
+                    const SizedBox(height: 12),
+                    KendaPressScale(
+                      onTap: () => Navigator.pushNamed(
+                        context,
+                        AppRoutes.emailPhoneAuth,
+                      ),
+                      child: Container(
+                        width: double.infinity,
+                        height: 56,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.25),
+                          color: Colors.black.withValues(alpha: 0.22),
                           borderRadius: BorderRadius.circular(KendaRadii.full),
                         ),
                         child: Text(
-                          'social buttons run in local demo mode',
-                          style: KendaTypography.labelSm(KendaColors.onPrimary),
+                          'use phone or email',
+                          style: KendaTypography.titleLg(KendaColors.onPrimary),
                         ),
                       ),
-                      const SizedBox(height: 36),
-                      KendaPillButton(
-                        label: 'Sign in with Apple',
-                        loading: _busy,
-                        leading: const Icon(Icons.apple_rounded,
-                            color: Colors.black, size: 22),
-                        onPressed: () => _handleDemoProvider('apple'),
-                      ),
-                      const SizedBox(height: 12),
-                      KendaPillButton(
-                        label: 'Sign in with Google',
-                        loading: _busy,
-                        leading: const Icon(Icons.g_mobiledata_rounded,
-                            color: Colors.black, size: 28),
-                        onPressed: () => _handleDemoProvider('google'),
-                      ),
-                      const SizedBox(height: 12),
-                      KendaPillButton(
-                        label: 'Sign in with TikTok',
-                        loading: _busy,
-                        leading: const Icon(Icons.music_note_rounded,
-                            color: Colors.black, size: 20),
-                        onPressed: () => _handleDemoProvider('tiktok'),
-                      ),
-                      const SizedBox(height: 18),
-                      KendaPillButton(
-                        label: 'use phone or email',
-                        variant: KendaButtonVariant.ghost,
-                        onPressed: () {
-                          Navigator.pushNamed(
-                              context, AppRoutes.emailPhoneAuth);
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              KendaPressScale(
-                onTap: () => Navigator.maybePop(context),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Text(
-                    'close',
-                    style: KendaTypography.labelLg(
-                      KendaColors.onPrimary.withValues(alpha: 0.9),
                     ),
-                  ),
+                    const SizedBox(height: 20),
+                    KendaPressScale(
+                      onTap: () => Navigator.maybePop(context),
+                      semanticLabel: 'Close',
+                      child: const Padding(
+                        padding: EdgeInsets.all(10),
+                        child: Icon(
+                          Icons.close_rounded,
+                          color: KendaColors.onPrimary,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

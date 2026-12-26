@@ -1,16 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_press_scale.dart';
 import '../widgets/kenda_sheet.dart';
+import '../widgets/kenda_top_bar.dart';
 
-/// Screen 16 — Legal Stuff (Terms, Privacy, Community Guidelines, Voice Data ephemeral WebRTC guarantee).
+/// Screen 15 — Legal Stuff (Terms, Privacy, Community Guidelines, Voice Data ephemeral WebRTC guarantee).
 class LegalStuffScreen extends StatelessWidget {
   const LegalStuffScreen({super.key});
 
   void _openDoc(BuildContext context, String title, String body) {
+    final p = context.kenda;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -20,11 +23,11 @@ class LegalStuffScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, style: KendaTypography.headlineMd()),
+              Text(title, style: KendaTypography.headlineMd(p.textPrimary)),
               const SizedBox(height: 12),
               Text(
                 body,
-                style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+                style: KendaTypography.bodyMd(p.textSecondary),
               ),
               const SizedBox(height: 20),
               KendaPillButton(
@@ -41,8 +44,9 @@ class LegalStuffScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: p.bgCanvas,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(
@@ -50,39 +54,22 @@ class LegalStuffScreen extends StatelessWidget {
             vertical: KendaSpacing.md,
           ),
           children: [
-            Row(
-              children: [
-                KendaIconButton(
-                  icon: Icons.chevron_left_rounded,
-                  tooltip: 'Back',
-                  onPressed: () => Navigator.maybePop(context),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const Icon(Icons.lock_rounded,
-                    color: KendaColors.secondary, size: 28),
-                const SizedBox(width: 8),
-                Text('legal stuff', style: KendaTypography.displayLgMobile()),
-              ],
-            ),
-            const SizedBox(height: 6),
+            const KendaTopBar(title: 'legal stuff'),
+            const SizedBox(height: 10),
             Text(
               'terms, privacy & how we protect your voice',
-              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+              textAlign: TextAlign.center,
+              style: KendaTypography.bodyMd(p.textSecondary),
             ),
             const SizedBox(height: 20),
-            // Highlighted ephemeral voice card
             KendaSquircleCard(
               color: KendaColors.secondary.withValues(alpha: 0.12),
-              borderColor: KendaColors.secondary.withValues(alpha: 0.4),
+              borderColor: p.statusOnline.withValues(alpha: 0.4),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.verified_user_rounded,
-                      color: KendaColors.secondary, size: 28),
+                  Icon(Icons.verified_user_rounded,
+                      color: p.statusOnline, size: 28),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -90,13 +77,12 @@ class LegalStuffScreen extends StatelessWidget {
                       children: [
                         Text(
                           'live voice is never recorded',
-                          style:
-                              KendaTypography.titleLg(KendaColors.secondary),
+                          style: KendaTypography.titleLg(p.statusOnline),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           'your audio streams live peer-to-peer over encrypted WebRTC with zero server or disk recording. it disappears the moment you let go.',
-                          style: KendaTypography.bodySm(KendaColors.onSurface),
+                          style: KendaTypography.bodySm(p.textPrimary),
                         ),
                       ],
                     ),
@@ -112,7 +98,7 @@ class LegalStuffScreen extends StatelessWidget {
               onTap: () => _openDoc(
                 context,
                 'terms of service',
-                'by using KENDA, you agree to keep conversations respectful, follow local laws, and be at least 13 years old (ages 13–17 operate under teen mode defaults; users 18+ use standard mode).',
+                'by using kenda, you agree to keep conversations respectful, follow local laws, and be at least 13 years old (ages 13–17 operate under teen mode defaults; users 18+ use standard mode).',
               ),
             ),
             const SizedBox(height: 10),
@@ -123,7 +109,7 @@ class LegalStuffScreen extends StatelessWidget {
               onTap: () => _openDoc(
                 context,
                 'privacy policy',
-                'KENDA stores only account basics (display name, PIN, hashed session tokens) and signaling metadata needed to connect friends. live voice audio flows P2P via WebRTC and is never recorded or retained.',
+                'kenda stores only account basics (display name, @username, PIN, hashed session tokens) and metadata needed to connect friends. live voice audio flows P2P via WebRTC and is never recorded or retained.',
               ),
             ),
             const SizedBox(height: 10),
@@ -156,7 +142,7 @@ class LegalStuffScreen extends StatelessWidget {
               onTap: () => _openDoc(
                 context,
                 'open source licenses',
-                'built with 100% free open-source software: Flutter, provider, http, socket_io_client, shared_preferences, google_fonts, and flutter_webrtc.',
+                'built with open-source software: Flutter, provider, http, socket_io_client, shared_preferences, flutter_secure_storage, qr_flutter, google_fonts, and flutter_webrtc.',
               ),
             ),
             const SizedBox(height: 24),
@@ -187,18 +173,19 @@ class _LegalRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     return KendaPressScale(
       onTap: onTap,
       child: KendaSquircleCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         child: Row(
           children: [
-            Icon(icon, color: KendaColors.onSurfaceVariant, size: 22),
+            Icon(icon, color: p.textSecondary, size: 22),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(title, style: KendaTypography.titleMd()),
+              child: Text(title, style: KendaTypography.titleMd(p.textPrimary)),
             ),
-            Icon(trailingIcon, color: KendaColors.onSurfaceVariant, size: 20),
+            Icon(trailingIcon, color: p.textSecondary, size: 20),
           ],
         ),
       ),

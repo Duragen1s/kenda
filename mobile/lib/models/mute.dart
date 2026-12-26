@@ -1,3 +1,65 @@
+class QuietHoursConfig {
+  const QuietHoursConfig({
+    this.enabled = false,
+    this.startHour = 23,
+    this.startMinute = 0,
+    this.endHour = 7,
+    this.endMinute = 0,
+    this.tzOffsetMinutes = 0,
+  });
+
+  final bool enabled;
+  final int startHour;
+  final int startMinute;
+  final int endHour;
+  final int endMinute;
+  final int tzOffsetMinutes;
+
+  String get startFormatted =>
+      '${startHour.toString().padLeft(2, '0')}:${startMinute.toString().padLeft(2, '0')}';
+
+  String get endFormatted =>
+      '${endHour.toString().padLeft(2, '0')}:${endMinute.toString().padLeft(2, '0')}';
+
+  QuietHoursConfig copyWith({
+    bool? enabled,
+    int? startHour,
+    int? startMinute,
+    int? endHour,
+    int? endMinute,
+    int? tzOffsetMinutes,
+  }) {
+    return QuietHoursConfig(
+      enabled: enabled ?? this.enabled,
+      startHour: startHour ?? this.startHour,
+      startMinute: startMinute ?? this.startMinute,
+      endHour: endHour ?? this.endHour,
+      endMinute: endMinute ?? this.endMinute,
+      tzOffsetMinutes: tzOffsetMinutes ?? this.tzOffsetMinutes,
+    );
+  }
+
+  factory QuietHoursConfig.fromJson(Map<String, dynamic> json) {
+    return QuietHoursConfig(
+      enabled: (json['enabled'] as bool?) ?? false,
+      startHour: (json['startHour'] as num?)?.toInt() ?? 23,
+      startMinute: (json['startMinute'] as num?)?.toInt() ?? 0,
+      endHour: (json['endHour'] as num?)?.toInt() ?? 7,
+      endMinute: (json['endMinute'] as num?)?.toInt() ?? 0,
+      tzOffsetMinutes: (json['tzOffsetMinutes'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'startHour': startHour,
+        'startMinute': startMinute,
+        'endHour': endHour,
+        'endMinute': endMinute,
+        'tzOffsetMinutes': tzOffsetMinutes,
+      };
+}
+
 class MuteState {
   const MuteState({
     this.active = false,

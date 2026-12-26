@@ -4,17 +4,22 @@ import '../models/demo_seed.dart';
 import '../models/mute.dart';
 import '../state/friends_provider.dart';
 import '../theme/kenda_colors.dart';
-import '../theme/kenda_theme.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_avatar.dart';
 import '../widgets/kenda_button.dart';
+import '../widgets/kenda_press_scale.dart';
 import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
-enum _SheetStep { main, duration, block, report }
+enum _SheetStep { main, duration, block, report, nickname }
 
-/// Screen 12 — Friend Options & Timed Mute sheet (flag/report, block, DND mute friend/everyone,
-/// duration chips: `15m`, `1h`, `4h`, `24h`, `forever`, unmute).
+/// Screen 11 — Friend Options & Timed Mute matching Google Stitch:
+/// Dimmed full-bleed friend portrait behind rounded bottom sheet, small circular
+/// `flag` button top-left, huge centered `#7C3AED` purple mute circle, bold `mute`,
+/// subtitle `you will appear as "do not disturb" no sound will play out loud`,
+/// giant purple pill `mute Devi`, subtle text button `mute everyone`,
+/// plus favorite star toggle, private nickname editor, and two-step block/report.
 class FriendOptionsMuteSheet extends StatefulWidget {
   const FriendOptionsMuteSheet({super.key});
 
@@ -25,9 +30,17 @@ class FriendOptionsMuteSheet extends StatefulWidget {
 class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
   _SheetStep _step = _SheetStep.main;
   bool _muteGlobalScope = false;
+  final _nicknameCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _nicknameCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final friendsState = context.watch<FriendsProvider>();
     final argId = ModalRoute.of(context)?.settings.arguments as String?;
     final friend = friendsState.findById(argId) ??
@@ -35,159 +48,303 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
         DemoSeed.initialFriends.first;
     final isMuted = friend.isEffectivelyMuted;
     final globalMuted = friendsState.globalMute.isCurrentlyActive;
+    final portraitAsset =
+        KendaPortraits.forFriend(friend.displayName, id: friend.id);
 
     return Scaffold(
-      backgroundColor: Colors.black.withValues(alpha: 0.9),
-      body: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Expanded(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => Navigator.maybePop(context),
-                child: const SizedBox.expand(),
-              ),
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Dimmed full-bleed friend portrait behind sheet (Stitch Screen 11!)
+          Opacity(
+            opacity: 0.45,
+            child: Image.asset(
+              portraitAsset,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.55),
+              width: double.infinity,
+              height: double.infinity,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
-            KendaSquircleSheet(
-              child: SingleChildScrollView(
-                child: switch (_step) {
-                  _SheetStep.main => _buildMain(context, friendsState, friend.id,
-                      friend.displayName, friend.pin, friend.avatarEmoji, isMuted, globalMuted),
-                  _SheetStep.duration =>
-                    _buildDuration(context, friendsState, friend.id, friend.displayName),
-                  _SheetStep.block =>
-                    _buildBlock(context, friendsState, friend.id, friend.displayName),
-                  _SheetStep.report =>
-                    _buildReport(context, friendsState, friend.id, friend.displayName),
-                },
-              ),
+          ),
+          SafeArea(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Navigator.maybePop(context),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                KendaSquircleSheet(
+                  child: SingleChildScrollView(
+                    child: switch (_step) {
+                      _SheetStep.main => _buildMain(
+                          context,
+                          p,
+                          friendsState,
+                          friend.id,
+                          friend.label,
+                          friend.displayName,
+                          friend.pin,
+                          friend.isFavorite,
+                          friend.nickname,
+                          friend.muteRemainingLabel,
+                          isMuted,
+                          globalMuted,
+                        ),
+                      _SheetStep.duration => _buildDuration(
+                          context,
+                          p,
+                          friendsState,
+                          friend.id,
+                          friend.label,
+                        ),
+                      _SheetStep.block => _buildBlock(
+                          context,
+                          p,
+                          friendsState,
+                          friend.id,
+                          friend.label,
+                        ),
+                      _SheetStep.report => _buildReport(
+                          context,
+                          p,
+                          friendsState,
+                          friend.id,
+                          friend.label,
+                        ),
+                      _SheetStep.nickname => _buildNickname(
+                          context,
+                          p,
+                          friendsState,
+                          friend.id,
+                          friend.displayName,
+                        ),
+                    },
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildMain(
     BuildContext context,
+    KendaPalette p,
     FriendsProvider state,
     String friendId,
-    String name,
+    String label,
+    String displayName,
     String pin,
-    String? emoji,
+    bool isFavorite,
+    String? nickname,
+    String muteRemaining,
     bool isMuted,
     bool globalMuted,
   ) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        KendaAvatar(name: name, size: 68, emoji: emoji, isMuted: isMuted),
-        const SizedBox(height: 10),
-        Text(name, style: KendaTypography.headlineMd()),
-        Text(
-          'PIN: $pin',
-          style: KendaTypography.monoMd(KendaColors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 16),
+        // Top row: small circular flag button left | favorite & nickname right
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(
-              child: KendaPillButton(
-                label: 'flag',
-                variant: KendaButtonVariant.dark,
-                height: 48,
-                leading: const Icon(Icons.flag_rounded,
-                    color: KendaColors.accentYellow, size: 18),
-                onPressed: () => setState(() => _step = _SheetStep.report),
-              ),
+            KendaIconButton(
+              icon: Icons.flag_rounded,
+              backgroundColor: p.bgSurfaceElevated,
+              iconColor: p.textSecondary,
+              size: 40,
+              iconSize: 20,
+              tooltip: 'Report $label',
+              onPressed: () => setState(() => _step = _SheetStep.report),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: KendaPillButton(
-                label: 'block',
-                variant: KendaButtonVariant.dark,
-                height: 48,
-                leading: const Icon(Icons.block_rounded,
-                    color: KendaColors.error, size: 18),
-                onPressed: () => setState(() => _step = _SheetStep.block),
-              ),
+            Row(
+              children: [
+                KendaIconButton(
+                  icon: isFavorite
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  backgroundColor: p.bgSurfaceElevated,
+                  iconColor: isFavorite
+                      ? KendaColors.accentYellow
+                      : p.textSecondary,
+                  size: 40,
+                  iconSize: 20,
+                  tooltip: isFavorite ? 'Unfavorite' : 'Favorite',
+                  onPressed: () async {
+                    await state.toggleFavorite(friendId);
+                    if (context.mounted) {
+                      showKendaToast(
+                        context,
+                        isFavorite
+                            ? 'removed from favorites'
+                            : 'added to favorites ★',
+                      );
+                    }
+                  },
+                ),
+                const SizedBox(width: 8),
+                KendaIconButton(
+                  icon: Icons.edit_rounded,
+                  backgroundColor: p.bgSurfaceElevated,
+                  iconColor: p.textSecondary,
+                  size: 40,
+                  iconSize: 18,
+                  tooltip: 'Set nickname',
+                  onPressed: () {
+                    _nicknameCtrl.text = nickname ?? '';
+                    setState(() => _step = _SheetStep.nickname);
+                  },
+                ),
+                const SizedBox(width: 8),
+                KendaIconButton(
+                  icon: Icons.block_rounded,
+                  backgroundColor: p.bgSurfaceElevated,
+                  iconColor: p.danger,
+                  size: 40,
+                  iconSize: 18,
+                  tooltip: 'Block or remove',
+                  onPressed: () => setState(() => _step = _SheetStep.block),
+                ),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 8),
+        // Huge centered #7C3AED purple mute circle (Stitch Screen 11!)
         Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: KendaColors.surfaceHigh,
-            borderRadius: BorderRadius.circular(KendaRadii.lg),
+          width: 72,
+          height: 72,
+          decoration: const BoxDecoration(
+            color: KendaColors.tertiary,
+            shape: BoxShape.circle,
           ),
-          child: Column(
-            children: [
-              const Icon(Icons.volume_off_rounded,
-                  color: KendaColors.tertiary, size: 28),
-              const SizedBox(height: 6),
-              Text('mute', style: KendaTypography.titleLg()),
-              const SizedBox(height: 4),
-              Text(
-                'you will appear as "do not disturb"\nno sound will play out loud',
-                textAlign: TextAlign.center,
-                style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
-              ),
-              const SizedBox(height: 14),
-              KendaPillButton(
-                label: isMuted ? 'unmute $name' : 'mute $name',
-                variant: isMuted
-                    ? KendaButtonVariant.dark
-                    : KendaButtonVariant.purple,
-                height: 48,
-                onPressed: () async {
-                  if (isMuted) {
-                    await state.unmuteFriend(friendId);
-                    if (context.mounted) {
-                      showKendaToast(context, '$name unmuted');
-                      Navigator.maybePop(context);
-                    }
-                  } else {
-                    setState(() {
-                      _muteGlobalScope = false;
-                      _step = _SheetStep.duration;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              KendaPillButton(
-                label: globalMuted ? 'unmute everyone' : 'mute everyone',
-                variant: globalMuted
-                    ? KendaButtonVariant.dark
-                    : KendaButtonVariant.ghost,
-                height: 48,
-                onPressed: () async {
-                  if (globalMuted) {
-                    await state.unmuteEveryone();
-                    if (context.mounted) {
-                      showKendaToast(context, 'everyone unmuted');
-                      Navigator.maybePop(context);
-                    }
-                  } else {
-                    setState(() {
-                      _muteGlobalScope = true;
-                      _step = _SheetStep.duration;
-                    });
-                  }
-                },
-              ),
-            ],
+          child: const Icon(
+            Icons.volume_off_rounded,
+            color: Colors.white,
+            size: 36,
           ),
         ),
+        const SizedBox(height: 14),
+        Text(
+          'mute',
+          style: KendaTypography.displayLgMobile(p.textPrimary),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          isMuted && muteRemaining.isNotEmpty
+              ? '$muteRemaining · #$pin'
+              : 'you will appear as "do not disturb"\nno sound will play out loud',
+          textAlign: TextAlign.center,
+          style: KendaTypography.bodyMd(p.textSecondary),
+        ),
+        const SizedBox(height: 20),
+        // Giant purple pill `mute Devi`
+        KendaPillButton(
+          label: isMuted ? 'unmute $label' : 'mute $label',
+          variant: isMuted
+              ? KendaButtonVariant.dark
+              : KendaButtonVariant.purple,
+          onPressed: () async {
+            if (isMuted) {
+              await state.unmuteFriend(friendId);
+              if (context.mounted) {
+                showKendaToast(context, '$label unmuted');
+                Navigator.maybePop(context);
+              }
+            } else {
+              setState(() {
+                _muteGlobalScope = false;
+                _step = _SheetStep.duration;
+              });
+            }
+          },
+        ),
         const SizedBox(height: 12),
+        // Subtle text button `mute everyone`
+        KendaPressScale(
+          onTap: () async {
+            if (globalMuted) {
+              await state.unmuteEveryone();
+              if (context.mounted) {
+                showKendaToast(context, 'everyone unmuted');
+                Navigator.maybePop(context);
+              }
+            } else {
+              setState(() {
+                _muteGlobalScope = true;
+                _step = _SheetStep.duration;
+              });
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+            child: Text(
+              globalMuted ? 'unmute everyone' : 'mute everyone',
+              style: KendaTypography.titleMd(p.textSecondary),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNickname(
+    BuildContext context,
+    KendaPalette p,
+    FriendsProvider state,
+    String friendId,
+    String displayName,
+  ) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          'private nickname',
+          style: KendaTypography.headlineMd(p.textPrimary),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'only you see this name for $displayName',
+          style: KendaTypography.bodySm(p.textSecondary),
+        ),
+        const SizedBox(height: 16),
+        TextField(
+          key: const Key('friend_nickname_input'),
+          controller: _nicknameCtrl,
+          maxLength: 24,
+          style: KendaTypography.titleLg(p.textPrimary),
+          textAlign: TextAlign.center,
+          decoration: InputDecoration(
+            counterText: '',
+            hintText: displayName,
+          ),
+        ),
+        const SizedBox(height: 16),
+        KendaPillButton(
+          label: 'save nickname',
+          height: 48,
+          onPressed: () async {
+            await state.setNickname(friendId, _nicknameCtrl.text);
+            if (context.mounted) {
+              showKendaToast(context, 'nickname saved');
+              setState(() => _step = _SheetStep.main);
+            }
+          },
+        ),
+        const SizedBox(height: 8),
         KendaPillButton(
           label: 'cancel',
           variant: KendaButtonVariant.dark,
-          height: 48,
-          onPressed: () => Navigator.maybePop(context),
+          height: 46,
+          onPressed: () => setState(() => _step = _SheetStep.main),
         ),
       ],
     );
@@ -195,6 +352,7 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
 
   Widget _buildDuration(
     BuildContext context,
+    KendaPalette p,
     FriendsProvider state,
     String friendId,
     String name,
@@ -204,7 +362,7 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
       children: [
         Text(
           _muteGlobalScope ? 'mute everyone for:' : 'mute $name for:',
-          style: KendaTypography.headlineMd(),
+          style: KendaTypography.headlineMd(p.textPrimary),
         ),
         const SizedBox(height: 16),
         Wrap(
@@ -254,6 +412,7 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
 
   Widget _buildBlock(
     BuildContext context,
+    KendaPalette p,
     FriendsProvider state,
     String friendId,
     String name,
@@ -261,12 +420,12 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.block_rounded, size: 36, color: KendaColors.error),
+        Icon(Icons.block_rounded, size: 36, color: p.danger),
         const SizedBox(height: 10),
         Text(
           "by blocking, your friend won't be able to reach you.",
           textAlign: TextAlign.center,
-          style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+          style: KendaTypography.bodyMd(p.textSecondary),
         ),
         const SizedBox(height: 18),
         KendaPillButton(
@@ -307,6 +466,7 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
 
   Widget _buildReport(
     BuildContext context,
+    KendaPalette p,
     FriendsProvider state,
     String friendId,
     String name,
@@ -314,13 +474,12 @@ class _FriendOptionsMuteSheetState extends State<FriendOptionsMuteSheet> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.flag_rounded,
-            size: 36, color: KendaColors.accentYellow),
+        Icon(Icons.flag_rounded, size: 36, color: p.accentWarn),
         const SizedBox(height: 10),
         Text(
-          'Are you sure you want to report $name?',
+          'are you sure you want to report $name?',
           textAlign: TextAlign.center,
-          style: KendaTypography.headlineMd(),
+          style: KendaTypography.headlineMd(p.textPrimary),
         ),
         const SizedBox(height: 18),
         KendaPillButton(

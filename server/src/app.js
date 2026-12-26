@@ -11,6 +11,7 @@ import {
   createOtpRateLimiter,
   createUserRateLimiter,
 } from './middleware/rateLimit.js';
+import { createActivityRouter } from './routes/activity.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createFeedbackRouter } from './routes/feedback.js';
 import { createFriendsRouter, createRequestsRouter } from './routes/friends.js';
@@ -150,6 +151,7 @@ export function createApp(options = {}) {
   api.use('/blocks', createBlocksRouter({ repos, signaling: signalingProxy }));
   api.use('/reports', createReportsRouter({ repos, limiters }));
   api.use('/feedback', createFeedbackRouter({ repos, limiters }));
+  api.use('/activity', createActivityRouter({ repos }));
 
   app.use('/api', api);
   app.use(notFoundHandler);

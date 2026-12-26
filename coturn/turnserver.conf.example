@@ -1,0 +1,64 @@
+# KENDA Self-Hosted coturn Configuration (example template)
+# Copy to turnserver.conf and never commit real credentials or private keys.
+#
+# Values passed via docker-compose.yml CLI flags override these placeholders:
+#   --realm=${TURN_REALM}
+#   --external-ip=${EXTERNAL_IP}
+#   --user=${TURN_USERNAME}:${TURN_CREDENTIAL}
+
+# Listening ports
+listening-port=3478
+tls-listening-port=5349
+
+# Bind to all interfaces (restrict ingress via firewall/security group)
+listening-ip=0.0.0.0
+
+# Public IP of this TURN server (required behind 1:1 NAT like AWS/GCP/Oracle Cloud)
+# Format if behind NAT: <PUBLIC_IP>/<PRIVATE_IP>
+# external-ip=REPLACE_WITH_PUBLIC_IP
+
+# Realm used for long-term credential auth
+# realm=turn.example.com
+
+# Fingerprint in TURN messages (required for WebRTC compatibility)
+fingerprint
+
+# Enable long-term credential mechanism (matches TURN_USERNAME / TURN_CREDENTIAL in server/.env)
+lt-cred-mech
+
+# For production REST ephemeral credentials instead of static lt-cred-mech user,
+# comment out --user in docker-compose.yml and enable:
+# use-auth-secret
+# static-auth-secret=REPLACE_WITH_64_CHAR_CSPRNG_SECRET
+
+# Media relay UDP port range (open these ports in your firewall)
+min-port=49152
+max-port=49200
+
+# Optional TLS certificates for TURNS (port 5349)
+# cert=/etc/coturn/certs/fullchain.pem
+# pkey=/etc/coturn/certs/privkey.pem
+# no-tlsv1
+# no-tlsv1_1
+
+# Security hardening: prevent TURN server from relaying to private/loopback ranges
+no-loopback-peers
+no-multicast-peers
+denied-peer-ip=0.0.0.0-0.255.255.255
+denied-peer-ip=10.0.0.0-10.255.255.255
+denied-peer-ip=100.64.0.0-100.127.255.255
+denied-peer-ip=127.0.0.0-127.255.255.255
+denied-peer-ip=169.254.0.0-169.254.255.255
+denied-peer-ip=172.16.0.0-172.31.255.255
+denied-peer-ip=192.168.0.0-192.168.255.255
+
+# Abuse protection & resource limits (tuned for ₹0 small VPS)
+total-quota=100
+user-quota=12
+stale-nonce=600
+max-bps=128000
+
+# Keep logs privacy-friendly (no full payload dumps)
+no-cli
+log-file=stdout
+simple-log

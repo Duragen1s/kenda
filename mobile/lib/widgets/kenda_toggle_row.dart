@@ -1,9 +1,9 @@
 import 'package:material_ui/material_ui.dart';
-import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 
-/// Reusable toggle row used in Settings & Permissions and Power Moves.
+/// Reusable toggle row used in Settings, Safety & Privacy, and Power Moves.
 class KendaToggleRow extends StatelessWidget {
   const KendaToggleRow({
     super.key,
@@ -12,26 +12,29 @@ class KendaToggleRow extends StatelessWidget {
     required this.onChanged,
     this.subtitle,
     this.icon,
-    this.iconColor = KendaColors.onSurface,
-    this.activeColor = KendaColors.secondary,
+    this.iconColor,
+    this.activeColor,
   });
 
   final String title;
   final String? subtitle;
   final IconData? icon;
-  final Color iconColor;
+  final Color? iconColor;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final Color activeColor;
+  final Color? activeColor;
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
+    final resolvedIconColor = iconColor ?? p.textPrimary;
+    final resolvedActive = activeColor ?? p.statusOnline;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: KendaColors.surfaceContainer,
+        color: p.bgSurface,
         borderRadius: BorderRadius.circular(KendaRadii.lg),
-        border: Border.all(color: KendaColors.outlineVariant),
+        border: Border.all(color: p.borderSubtle),
       ),
       child: Row(
         children: [
@@ -40,10 +43,10 @@ class KendaToggleRow extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: iconColor.withValues(alpha: 0.14),
+                color: resolvedIconColor.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(icon, color: iconColor, size: 20),
+              child: Icon(icon, color: resolvedIconColor, size: 20),
             ),
             const SizedBox(width: 12),
           ],
@@ -51,12 +54,12 @@ class KendaToggleRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: KendaTypography.titleMd()),
+                Text(title, style: KendaTypography.titleMd(p.textPrimary)),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
+                    style: KendaTypography.bodySm(p.textSecondary),
                   ),
                 ],
               ],
@@ -65,7 +68,7 @@ class KendaToggleRow extends StatelessWidget {
           const SizedBox(width: 8),
           Switch(
             value: value,
-            activeTrackColor: activeColor,
+            activeTrackColor: resolvedActive,
             onChanged: onChanged,
           ),
         ],

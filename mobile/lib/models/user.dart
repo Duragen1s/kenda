@@ -5,6 +5,9 @@ class KendaUser {
     required this.id,
     required this.pin,
     required this.displayName,
+    this.username,
+    this.statusText,
+    this.discoverableByUsername = true,
     this.avatarUrl,
     this.avatarColorHex,
     this.avatarEmoji,
@@ -21,6 +24,9 @@ class KendaUser {
   final String id;
   final String pin;
   final String displayName;
+  final String? username;
+  final String? statusText;
+  final bool discoverableByUsername;
   final String? avatarUrl;
   final String? avatarColorHex;
   final String? avatarEmoji;
@@ -37,6 +43,11 @@ class KendaUser {
     String? id,
     String? pin,
     String? displayName,
+    String? username,
+    bool clearUsername = false,
+    String? statusText,
+    bool clearStatusText = false,
+    bool? discoverableByUsername,
     String? avatarUrl,
     String? avatarColorHex,
     String? avatarEmoji,
@@ -53,6 +64,10 @@ class KendaUser {
       id: id ?? this.id,
       pin: pin ?? this.pin,
       displayName: displayName ?? this.displayName,
+      username: clearUsername ? null : (username ?? this.username),
+      statusText: clearStatusText ? null : (statusText ?? this.statusText),
+      discoverableByUsername:
+          discoverableByUsername ?? this.discoverableByUsername,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       avatarColorHex: avatarColorHex ?? this.avatarColorHex,
       avatarEmoji: avatarEmoji ?? this.avatarEmoji,
@@ -78,6 +93,10 @@ class KendaUser {
       id: (json['id'] ?? '').toString(),
       pin: (json['pin'] ?? '').toString(),
       displayName: (json['displayName'] ?? 'friend').toString(),
+      username: json['username'] as String?,
+      statusText: json['statusText'] as String?,
+      discoverableByUsername:
+          (json['discoverableByUsername'] as bool?) ?? (tier != AgeTier.teen),
       avatarUrl: json['avatarUrl'] as String?,
       avatarColorHex:
           (json['avatarColor'] ?? json['avatarColorHex']) as String?,
@@ -99,6 +118,9 @@ class KendaUser {
         'id': id,
         'pin': pin,
         'displayName': displayName,
+        'username': username,
+        'statusText': statusText,
+        'discoverableByUsername': discoverableByUsername,
         'avatarUrl': avatarUrl,
         'avatarColor': avatarColorHex,
         'avatarPreset': avatarEmoji,

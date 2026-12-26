@@ -9,7 +9,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000001',
     pin: 'K9X-4M2',
+    username: 'kunjila',
     displayName: 'Kunjila',
+    statusText: 'down to talk',
+    discoverableByUsername: true,
     email: 'kunjila@kenda.local',
     age: 22,
     ageTier: 'adult',
@@ -19,7 +22,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000002',
     pin: 'D4V-9Q1',
+    username: 'devi',
     displayName: 'Devi',
+    statusText: null,
+    discoverableByUsername: true,
     email: 'devi@kenda.local',
     age: 21,
     ageTier: 'adult',
@@ -29,7 +35,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000003',
     pin: 'D2V-7L3',
+    username: 'dev',
     displayName: 'Dev',
+    statusText: null,
+    discoverableByUsername: true,
     email: 'dev@kenda.local',
     age: 20,
     ageTier: 'adult',
@@ -39,7 +48,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000004',
     pin: 'M8P-2K4',
+    username: 'ponkra',
     displayName: 'Ponkra',
+    statusText: null,
+    discoverableByUsername: true,
     email: 'ponkra@kenda.local',
     age: 23,
     ageTier: 'adult',
@@ -49,7 +61,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000005',
     pin: 'M5Y-3N8',
+    username: 'maya',
     displayName: 'Maya',
+    statusText: null,
+    discoverableByUsername: true,
     email: 'maya@kenda.local',
     age: 19,
     ageTier: 'adult',
@@ -59,7 +74,10 @@ export const DEMO_USERS = Object.freeze([
   {
     id: '00000000-0000-4000-8000-000000000006',
     pin: 'L7O-6R5',
+    username: 'leo',
     displayName: 'Leo',
+    statusText: null,
+    discoverableByUsername: false,
     email: 'leo@kenda.local',
     age: 16,
     ageTier: 'teen',
@@ -87,7 +105,10 @@ export function seedDemoData(store, repos = createRepositories(store), { onlyIfE
       existing = repos.users.create({
         id: def.id,
         pin: def.pin,
+        username: def.username,
         displayName: def.displayName,
+        statusText: def.statusText ?? null,
+        discoverableByUsername: def.discoverableByUsername,
         avatarUrl: null,
         email: def.email,
         phone: null,
@@ -98,6 +119,13 @@ export function seedDemoData(store, repos = createRepositories(store), { onlyIfE
         presence: def.presence,
         isDemo: true,
         createdAt: baseTime,
+      });
+    } else if (!existing.username && !repos.users.findByUsername(def.username)) {
+      repos.users.updateProfile(existing.id, {
+        username: def.username,
+        ...(existing.discoverableByUsername === undefined
+          ? { discoverableByUsername: def.discoverableByUsername }
+          : {}),
       });
     }
     usersByPin.set(def.pin, existing);

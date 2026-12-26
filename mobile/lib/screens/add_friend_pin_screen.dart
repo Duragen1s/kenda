@@ -6,7 +6,7 @@ import '../models/friend.dart';
 import '../services/api_client.dart';
 import '../state/auth_provider.dart';
 import '../state/friends_provider.dart';
-import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_avatar.dart';
@@ -16,7 +16,7 @@ import '../widgets/kenda_qr_sheet.dart';
 import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
-/// Screen 09 — Add Friend by `#pin` (`XXX-XXX` auto-hyphen input, lookup preview, send request, copy/share).
+/// Screen 09 — Add Friend by `#pin` OR `@username` with inline preview, QR card trigger, and invite copy.
 class AddFriendPinScreen extends StatefulWidget {
   const AddFriendPinScreen({super.key});
 
@@ -25,40 +25,28 @@ class AddFriendPinScreen extends StatefulWidget {
 }
 
 class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
-  final _pinController = TextEditingController();
+  final _queryController = TextEditingController();
   LookupResult? _preview;
   String? _errorText;
   bool _loading = false;
 
   @override
   void dispose() {
-    _pinController.dispose();
+    _queryController.dispose();
     super.dispose();
   }
 
-  void _onPinChanged(String value) {
-    final normalized = DemoSeed.normalizePin(value);
-    if (normalized != value) {
-      _pinController.value = TextEditingValue(
-        text: normalized,
-        selection: TextSelection.collapsed(offset: normalized.length),
-      );
-    }
-    setState(() {
-      _errorText = null;
-      if (normalized.length < 7) _preview = null;
-    });
-  }
-
   Future<void> _lookup() async {
-    final userPin = DemoSeed.normalizePin(
-      context.read<AuthProvider>().currentOrDemoUser.pin,
-    );
-    final enteredPin = DemoSeed.normalizePin(_pinController.text);
-    if (enteredPin.isNotEmpty && enteredPin == userPin) {
+    final raw = _queryController.text.trim();
+    final me = context.read<AuthProvider>().currentOrDemoUser;
+    if (DemoSeed.normalizePin(raw) == DemoSeed.normalizePin(me.pin) ||
+        (me.username != null &&
+            me.username!.isNotEmpty &&
+            raw.toLowerCase().replaceFirst(RegExp(r'^@+'), '') ==
+                me.username!.toLowerCase())) {
       setState(() {
         _preview = null;
-        _errorText = "that's your own pin — enter a friend's pin instead";
+        _errorText = "that's you — enter a friend's #pin or @username";
       });
       return;
     }
@@ -67,8 +55,7 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
       _errorText = null;
     });
     try {
-      final res =
-          await context.read<FriendsProvider>().lookupByPin(_pinController.text);
+      final res = await context.read<FriendsProvider>().lookupByQuery(raw);
       if (mounted) setState(() => _preview = res);
     } on ApiException catch (e) {
       if (mounted) {
@@ -83,11 +70,11 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
   }
 
   Future<void> _sendRequest() async {
+    final targetPin = _preview?.pin ?? _queryController.text;
     setState(() => _loading = true);
     try {
-      final req = await context
-          .read<FriendsProvider>()
-          .sendFriendRequest(_pinController.text);
+      final req =
+          await context.read<FriendsProvider>().sendFriendRequest(targetPin);
       if (!mounted) return;
       showKendaToast(context, 'request sent to ${req.displayName}!');
       setState(() {
@@ -95,6 +82,7 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
           id: req.userId,
           pin: req.pin,
           displayName: req.displayName,
+          username: req.username,
           avatarEmoji: req.avatarEmoji,
           relationship: 'outgoing_pending',
         );
@@ -108,10 +96,11 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final user = context.watch<AuthProvider>().currentOrDemoUser;
 
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: p.bgCanvas,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(
@@ -135,38 +124,32 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                     children: [
                       const SizedBox(height: 24),
                       Text(
-                        'add by #pin',
-                        style: KendaTypography.displayLgMobile(),
+                        'add a friend',
+                        style: KendaTypography.displayLgMobile(p.textPrimary),
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'ask your friend for their pin',
-                        style: KendaTypography.bodyMd(
-                          KendaColors.onSurfaceVariant,
-                        ),
+                        'enter their #pin or @username',
+                        style: KendaTypography.bodyMd(p.textSecondary),
                       ),
                       const SizedBox(height: 28),
                       Row(
                         children: [
                           Expanded(
                             child: TextField(
-                              controller: _pinController,
-                              textCapitalization: TextCapitalization.characters,
-                              inputFormatters: [
-                                LengthLimitingTextInputFormatter(7),
-                              ],
-                              style: KendaTypography.monoLg(),
+                              controller: _queryController,
+                              autocorrect: false,
+                              style: KendaTypography.monoLg(p.textPrimary),
                               decoration: InputDecoration(
-                                prefixText: '# ',
-                                prefixStyle: KendaTypography.monoLg(
-                                  KendaColors.onSurfaceVariant,
-                                ),
-                                hintText: 'M5Y-3N8',
-                                hintStyle: KendaTypography.monoLg(
-                                  KendaColors.outline,
+                                hintText: 'M5Y-3N8 or @maya',
+                                hintStyle: KendaTypography.bodyLg(
+                                  p.textSecondary,
                                 ),
                               ),
-                              onChanged: _onPinChanged,
+                              onChanged: (_) => setState(() {
+                                _errorText = null;
+                                _preview = null;
+                              }),
                               onSubmitted: (_) => _lookup(),
                             ),
                           ),
@@ -174,9 +157,9 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                           KendaIconButton(
                             icon: Icons.arrow_forward_rounded,
                             size: 56,
-                            backgroundColor: KendaColors.inverseSurface,
-                            iconColor: KendaColors.inverseOnSurface,
-                            tooltip: 'Look up PIN',
+                            backgroundColor: p.inverseBg,
+                            iconColor: p.inverseFg,
+                            tooltip: 'Look up friend',
                             onPressed: _loading ? null : _lookup,
                           ),
                         ],
@@ -184,19 +167,16 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
-                        children: ['M5Y-3N8', 'L7O-6R5'].map((pin) {
+                        children: ['#M5Y-3N8', '@leo'].map((chipVal) {
                           return ActionChip(
-                            backgroundColor: KendaColors.surfaceContainer,
-                            side: const BorderSide(
-                                color: KendaColors.outlineVariant),
+                            backgroundColor: p.bgSurface,
+                            side: BorderSide(color: p.borderSubtle),
                             label: Text(
-                              'demo #$pin',
-                              style: KendaTypography.monoMd(
-                                KendaColors.onSurfaceVariant,
-                              ),
+                              chipVal,
+                              style: KendaTypography.monoMd(p.textSecondary),
                             ),
                             onPressed: () {
-                              _pinController.text = pin;
+                              _queryController.text = chipVal;
                               _lookup();
                             },
                           );
@@ -206,7 +186,7 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                         const SizedBox(height: 16),
                         Text(
                           _errorText!,
-                          style: KendaTypography.labelLg(KendaColors.error),
+                          style: KendaTypography.labelLg(p.danger),
                         ),
                       ],
                       if (_preview != null) ...[
@@ -217,19 +197,21 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                               KendaAvatar(
                                 name: _preview!.displayName,
                                 size: 72,
-                                emoji: _preview!.avatarEmoji,
                               ),
                               const SizedBox(height: 10),
                               Text(
                                 _preview!.displayName,
-                                style: KendaTypography.headlineMd(),
+                                style: KendaTypography.headlineMd(p.textPrimary),
                               ),
+                              if (_preview!.username != null)
+                                Text(
+                                  '@${_preview!.username}',
+                                  style: KendaTypography.bodySm(p.textSecondary),
+                                ),
                               const SizedBox(height: 4),
                               Text(
                                 'PIN: ${_preview!.pin}',
-                                style: KendaTypography.monoMd(
-                                  KendaColors.onSurfaceVariant,
-                                ),
+                                style: KendaTypography.monoMd(p.textSecondary),
                               ),
                               const SizedBox(height: 16),
                               KendaPillButton(
@@ -253,33 +235,32 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
                   ),
                 ),
               ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
                 children: [
                   KendaPinBadge(pin: user.pin),
-                  const SizedBox(width: 10),
                   KendaPillButton(
                     key: const Key('add_pin_scan_qr_btn'),
-                    label: 'scan',
+                    label: 'my qr',
                     height: 38,
                     fullWidth: false,
                     variant: KendaButtonVariant.dark,
-                    leading: const Icon(
-                      Icons.qr_code_scanner_rounded,
+                    leading: Icon(
+                      Icons.qr_code_2_rounded,
                       size: 16,
-                      color: KendaColors.onSurface,
+                      color: p.textPrimary,
                     ),
                     onPressed: () => showKendaQrSheet(
                       context,
                       myPin: user.pin,
                       displayName: user.displayName,
-                      startInScanner: true,
                       onScannedPin: (scannedPin) async {
-                        try {
-                          await context
-                              .read<FriendsProvider>()
-                              .sendFriendRequest(scannedPin);
-                        } catch (_) {}
+                        await context
+                            .read<FriendsProvider>()
+                            .sendFriendRequest(scannedPin);
                       },
                     ),
                   ),
@@ -287,10 +268,10 @@ class _AddFriendPinScreenState extends State<AddFriendPinScreen> {
               ),
               const SizedBox(height: 14),
               KendaPillButton(
-                label: 'Invite your people',
+                label: 'invite your people',
                 variant: KendaButtonVariant.dark,
-                trailing: const Icon(Icons.share_rounded,
-                    color: Colors.white, size: 18),
+                trailing: Icon(Icons.share_rounded,
+                    color: p.textPrimary, size: 18),
                 onPressed: () async {
                   final text = 'add me on kenda! my pin is #${user.pin}';
                   try {

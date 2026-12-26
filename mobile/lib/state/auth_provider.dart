@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import '../config/env.dart';
+import '../models/activity_event.dart';
 import '../models/demo_seed.dart';
 import '../models/user.dart';
 import '../services/api_client.dart';
@@ -12,7 +13,7 @@ class OtpRequestResult {
     required this.channel,
     required this.target,
     this.devOtp,
-    this.resendAfterSeconds = 30,
+    this.resendAfterSeconds = 60,
     this.usingDemoFallback = false,
   });
 
@@ -24,7 +25,24 @@ class OtpRequestResult {
   final bool usingDemoFallback;
 }
 
-/// Manages session auth, OTP flow, demo OAuth, age gate, profile edit, feedback, and logout/delete.
+class UsernameCheckResult {
+  const UsernameCheckResult({
+    required this.username,
+    required this.valid,
+    required this.available,
+    this.reason,
+    this.suggestions = const [],
+  });
+
+  final String username;
+  final bool valid;
+  final bool available;
+  final String? reason;
+  final List<String> suggestions;
+}
+
+/// Manages session auth, OTP flow, demo OAuth, age gate, username check,
+/// profile edit, sessions, PIN rotation, data export, feedback, and logout/delete.
 class AuthProvider extends ChangeNotifier {
   AuthProvider({
     required this.api,
@@ -42,6 +60,7 @@ class AuthProvider extends ChangeNotifier {
   bool _isDemoOauthSession = false;
   bool _loading = false;
   String? _lastError;
+  List<AuthSessionItem> _sessions = [];
 
   // Pending OTP flow context (screen 08 -> 19)
   String _pendingChannel = 'email';
@@ -55,6 +74,7 @@ class AuthProvider extends ChangeNotifier {
   bool get isDemoOauthSession => _isDemoOauthSession;
   bool get loading => _loading;
   String? get lastError => _lastError;
+  List<AuthSessionItem> get sessions => List.unmodifiable(_sessions);
 
   String get pendingChannel => _pendingChannel;
   String get pendingTarget => _pendingTarget;
@@ -62,6 +82,9 @@ class AuthProvider extends ChangeNotifier {
 
   /// Ensures we have a user for direct route previews/demo inspection.
   KendaUser get currentOrDemoUser => _user ?? DemoSeed.primaryUser;
+
+  bool get _isLive =>
+      !_isDemoActive && _token != null && !_token!.startsWith('demo-');
 
   Future<void> restoreSession() async {
     _token = await _storage.getToken();
@@ -81,7 +104,6 @@ class AuthProvider extends ChangeNotifier {
           }
         } on ApiException catch (e) {
           if (e.isNetworkError) {
-            // Keep the live session intact; surface transient connectivity error instead of forcing demo mode.
             _lastError = 'server unreachable — using cached session';
           } else {
             await _clearLocalSession();
@@ -120,7 +142,7 @@ class AuthProvider extends ChangeNotifier {
           target: normalizedTarget,
           devOtp: devOtp,
           resendAfterSeconds:
-              (res['resendAfterSeconds'] as num?)?.toInt() ?? 30,
+              (res['resendAfterSeconds'] as num?)?.toInt() ?? 60,
         );
       }
     } on ApiException catch (e) {
@@ -143,7 +165,7 @@ class AuthProvider extends ChangeNotifier {
       channel: channel,
       target: normalizedTarget,
       devOtp: _pendingDevOtp,
-      resendAfterSeconds: 30,
+      resendAfterSeconds: 60,
       usingDemoFallback: true,
     );
   }
@@ -180,7 +202,6 @@ class AuthProvider extends ChangeNotifier {
       notifyListeners();
     }
 
-    // Demo fallback validation: accept any 6-digit numeric code when running offline/demo.
     final cleaned = code.trim();
     if (cleaned.length != 6 || !RegExp(r'^\d{6}$').hasMatch(cleaned)) {
       _lastError = 'enter a valid 6-digit code';
@@ -193,14 +214,20 @@ class AuthProvider extends ChangeNotifier {
     }
 
     final u = DemoSeed.primaryUser.copyWith(
-      email: _pendingChannel == 'email' ? _pendingTarget : DemoSeed.primaryUser.email,
+      email: _pendingChannel == 'email'
+          ? _pendingTarget
+          : DemoSeed.primaryUser.email,
       phone: _pendingChannel == 'phone' ? _pendingTarget : null,
       authProvider: _pendingChannel,
       age: null,
       ageTier: AgeTier.unverified,
       isTeenMode: false,
     );
-    await _persistSession('demo-token-${DateTime.now().millisecondsSinceEpoch}', u, demo: true);
+    await _persistSession(
+      'demo-token-${DateTime.now().millisecondsSinceEpoch}',
+      u,
+      demo: true,
+    );
     return u;
   }
 
@@ -221,7 +248,6 @@ class AuthProvider extends ChangeNotifier {
         );
         final tok = (res['token'] ?? '').toString();
         final u = KendaUser.fromJson(res['user'] as Map<String, dynamic>);
-        // Server issued a real session token: stay live-connected so Socket.IO and friends sync.
         await _persistSession(
           tok,
           u,
@@ -247,8 +273,7 @@ class AuthProvider extends ChangeNotifier {
     return u;
   }
 
-  /// Age gate enforcement matching ARCHITECTURE.md §4.4:
-  /// `<13` blocked, `13..17` teen mode, `18..120` adult.
+  /// Age gate enforcement: `<13` blocked, `13..17` teen mode, `18..120` adult.
   Future<KendaUser> submitAge(int age) async {
     if (age < 13) {
       const err = ApiException(
@@ -271,7 +296,7 @@ class AuthProvider extends ChangeNotifier {
       throw err;
     }
 
-    if (!_isDemoActive && _token != null && !_token!.startsWith('demo-')) {
+    if (_isLive) {
       try {
         final res = await api.updateAge(age);
         final updated = KendaUser.fromJson(res['user'] as Map<String, dynamic>);
@@ -296,6 +321,7 @@ class AuthProvider extends ChangeNotifier {
       age: age,
       ageTier: isTeen ? AgeTier.teen : AgeTier.adult,
       isTeenMode: isTeen,
+      discoverableByUsername: !isTeen,
     );
     _user = updated;
     _token ??= 'demo-token-local';
@@ -305,31 +331,109 @@ class AuthProvider extends ChangeNotifier {
     return updated;
   }
 
-  Future<KendaUser> updateProfile({
-    required String displayName,
-    String? avatarColorHex,
-    String? avatarEmoji,
-  }) async {
-    final trimmed = displayName.trim();
-    if (trimmed.isEmpty || trimmed.length > 28) {
-      throw const ApiException(
-        code: 'VALIDATION_ERROR',
-        message: 'name must be 1 to 28 characters',
-        statusCode: 400,
+  /// Live server username availability check with offline demo fallback.
+  Future<UsernameCheckResult> checkUsername(String raw) async {
+    final normalized = raw.trim().toLowerCase().replaceFirst(RegExp(r'^@+'), '');
+    final valid = RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(normalized);
+    if (!valid) {
+      return UsernameCheckResult(
+        username: normalized,
+        valid: false,
+        available: false,
+        reason: 'use 3–24 lowercase letters, numbers, or underscores',
       );
     }
 
-    if (!_isDemoActive && _token != null && !_token!.startsWith('demo-')) {
+    if (_isLive) {
+      try {
+        final res = await api.checkUsername(normalized);
+        final rawSuggestions = (res['suggestions'] as List?) ?? const [];
+        return UsernameCheckResult(
+          username: (res['username'] ?? normalized).toString(),
+          valid: (res['valid'] as bool?) ?? true,
+          available: (res['available'] as bool?) ?? false,
+          reason: res['reason'] as String?,
+          suggestions: rawSuggestions.map((e) => e.toString()).toList(),
+        );
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+
+    final isMine = currentOrDemoUser.username?.toLowerCase() == normalized;
+    final taken = !isMine && DemoSeed.takenDemoUsernames.contains(normalized);
+    return UsernameCheckResult(
+      username: normalized,
+      valid: true,
+      available: !taken,
+      reason: taken ? 'already taken' : null,
+      suggestions: taken
+          ? ['${normalized}_1', '${normalized}_24', 'its_$normalized']
+          : const [],
+    );
+  }
+
+  /// Updates profile fields independently so editing `displayName` never sends `username`,
+  /// and editing `username` never erases `displayName`.
+  Future<KendaUser> updateProfile({
+    String? displayName,
+    String? username,
+    String? statusText,
+    bool? discoverableByUsername,
+    String? avatarColorHex,
+    String? avatarEmoji,
+  }) async {
+    String? trimmedName;
+    if (displayName != null) {
+      trimmedName = displayName.trim();
+      if (trimmedName.isEmpty || trimmedName.length > 28) {
+        throw const ApiException(
+          code: 'VALIDATION_ERROR',
+          message: 'name must be 1 to 28 characters',
+          statusCode: 400,
+        );
+      }
+    }
+
+    String? normalizedUsername;
+    if (username != null) {
+      normalizedUsername =
+          username.trim().toLowerCase().replaceFirst(RegExp(r'^@+'), '');
+      if (!RegExp(r'^[a-z0-9_]{3,24}$').hasMatch(normalizedUsername)) {
+        throw const ApiException(
+          code: 'VALIDATION_ERROR',
+          message: 'use 3–24 lowercase letters, numbers, or underscores',
+          statusCode: 400,
+        );
+      }
+    }
+
+    String? trimmedStatus;
+    if (statusText != null) {
+      trimmedStatus = statusText.trim();
+      if (trimmedStatus.length > 80) {
+        trimmedStatus = trimmedStatus.substring(0, 80);
+      }
+    }
+
+    if (_isLive) {
       try {
         final res = await api.updateProfile(
-          displayName: trimmed,
+          displayName: trimmedName,
+          username: normalizedUsername,
+          statusText: trimmedStatus,
+          discoverableByUsername: discoverableByUsername,
           avatarColor: avatarColorHex,
           avatarPreset: avatarEmoji,
         );
         final updated = KendaUser.fromJson(res['user'] as Map<String, dynamic>);
         _user = updated.copyWith(
-          avatarColorHex: updated.avatarColorHex ?? avatarColorHex ?? _user?.avatarColorHex,
-          avatarEmoji: updated.avatarEmoji ?? avatarEmoji ?? _user?.avatarEmoji,
+          avatarColorHex: updated.avatarColorHex ??
+              avatarColorHex ??
+              _user?.avatarColorHex,
+          avatarEmoji:
+              updated.avatarEmoji ?? avatarEmoji ?? _user?.avatarEmoji,
         );
         await _storage.setCachedUser(_user);
         notifyListeners();
@@ -340,15 +444,122 @@ class AuthProvider extends ChangeNotifier {
       }
     }
 
-    final updated = currentOrDemoUser.copyWith(
-      displayName: trimmed,
-      avatarColorHex: avatarColorHex ?? currentOrDemoUser.avatarColorHex,
-      avatarEmoji: avatarEmoji ?? currentOrDemoUser.avatarEmoji,
+    final base = currentOrDemoUser;
+    final updated = base.copyWith(
+      displayName: trimmedName ?? base.displayName,
+      username: normalizedUsername ?? base.username,
+      statusText: trimmedStatus ?? base.statusText,
+      discoverableByUsername:
+          discoverableByUsername ?? base.discoverableByUsername,
+      avatarColorHex: avatarColorHex ?? base.avatarColorHex,
+      avatarEmoji: avatarEmoji ?? base.avatarEmoji,
     );
     _user = updated;
     await _storage.setCachedUser(updated);
     notifyListeners();
     return updated;
+  }
+
+  Future<KendaUser> rotatePin() async {
+    if (_isLive) {
+      try {
+        final res = await api.rotatePin();
+        final updated = KendaUser.fromJson(res['user'] as Map<String, dynamic>);
+        _user = updated;
+        await _storage.setCachedUser(updated);
+        notifyListeners();
+        return updated;
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final seed = DateTime.now().microsecondsSinceEpoch;
+    String pick(int i) => chars[(seed ~/ (i + 1) + i * 7) % chars.length];
+    final nextPin =
+        '${pick(1)}${pick(2)}${pick(3)}-${pick(4)}${pick(5)}${pick(6)}';
+    final updated = currentOrDemoUser.copyWith(pin: nextPin);
+    _user = updated;
+    await _storage.setCachedUser(updated);
+    notifyListeners();
+    return updated;
+  }
+
+  Future<Map<String, dynamic>> exportMyData() async {
+    if (_isLive) {
+      try {
+        return await api.exportMyData();
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+    final u = currentOrDemoUser;
+    return {
+      'exportedAt': DateTime.now().toIso8601String(),
+      'demoMode': true,
+      'note': 'audio is never recorded or stored by kenda',
+      'user': {
+        'id': u.id,
+        'pin': u.pin,
+        'displayName': u.displayName,
+        'username': u.username,
+        'statusText': u.statusText,
+        'discoverableByUsername': u.discoverableByUsername,
+        'ageTier': u.ageTier.name,
+      },
+    };
+  }
+
+  Future<List<AuthSessionItem>> fetchSessions() async {
+    if (_isLive) {
+      try {
+        final res = await api.getSessions();
+        final raw = (res['sessions'] as List?) ?? const [];
+        _sessions = raw
+            .whereType<Map<String, dynamic>>()
+            .map(AuthSessionItem.fromJson)
+            .toList();
+        notifyListeners();
+        return _sessions;
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+    if (_sessions.isEmpty) {
+      _sessions = DemoSeed.initialSessions();
+    }
+    notifyListeners();
+    return _sessions;
+  }
+
+  Future<void> revokeSession(String sessionId) async {
+    if (_isLive) {
+      try {
+        await api.revokeSession(sessionId);
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+    _sessions = _sessions.where((s) => s.id != sessionId).toList();
+    notifyListeners();
+  }
+
+  Future<void> revokeOtherSessions() async {
+    if (_isLive) {
+      try {
+        await api.revokeOtherSessions();
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+        _isDemoActive = true;
+      }
+    }
+    _sessions = _sessions.where((s) => s.isCurrent).toList();
+    notifyListeners();
   }
 
   Future<bool> submitFeedback({
@@ -364,7 +575,7 @@ class AuthProvider extends ChangeNotifier {
         statusCode: 400,
       );
     }
-    if (!_isDemoActive && _token != null && !_token!.startsWith('demo-')) {
+    if (_isLive) {
       try {
         await api.submitFeedback(
           topic: topic,
@@ -389,7 +600,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    if (!_isDemoActive && _token != null && !_token!.startsWith('demo-')) {
+    if (_isLive) {
       try {
         await api.logout();
       } catch (_) {}
@@ -399,7 +610,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> deleteAccount() async {
-    if (!_isDemoActive && _token != null && !_token!.startsWith('demo-')) {
+    if (_isLive) {
       try {
         await api.deleteAccount();
       } catch (_) {}
@@ -408,7 +619,6 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Ensures demo user is loaded when entering home directly in demo mode.
   void ensureDemoSession() {
     if (_user == null) {
       _user = DemoSeed.primaryUser;
@@ -418,13 +628,16 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Reconnects Socket.IO to a new server URL when authenticated against a live server.
   void reconnectSignaling([String? baseUrl]) {
-    final targetUrl = (baseUrl ?? api.baseUrl).trim().replaceAll(RegExp(r'/+$'), '');
+    final targetUrl =
+        (baseUrl ?? api.baseUrl).trim().replaceAll(RegExp(r'/+$'), '');
     if (targetUrl.isNotEmpty) {
       api.updateBaseUrl(targetUrl);
     }
-    if (!_isDemoActive && _token != null && _token!.isNotEmpty && !_token!.startsWith('demo-')) {
+    if (!_isDemoActive &&
+        _token != null &&
+        _token!.isNotEmpty &&
+        !_token!.startsWith('demo-')) {
       signaling.connect(baseUrl: api.baseUrl, token: _token!);
     }
   }
@@ -455,6 +668,7 @@ class AuthProvider extends ChangeNotifier {
     _isDemoActive = false;
     _isDemoOauthSession = false;
     _pendingDevOtp = null;
+    _sessions = [];
     api.updateToken(null);
     signaling.disconnect();
     await _storage.clearSession();

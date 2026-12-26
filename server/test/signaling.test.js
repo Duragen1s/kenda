@@ -518,4 +518,109 @@ describe('KENDA Socket.IO WebRTC Signaling', () => {
       devSocket.close();
     }
   });
+
+  it('relays ping:emoji, enforces allowlist/friendship/mutes, logs metadata-only activity, and disconnects remotely revoked sessions', async () => {
+    const kSocket = await connectSocket(baseUrl, { auth: { token: kunjila.token } });
+    const dSocket = await connectSocket(baseUrl, { auth: { token: devi.token } });
+    const mSocket = await connectSocket(baseUrl, { auth: { token: maya.token } });
+
+    try {
+      // Valid emoji ping relayed to friend
+      const emojiPromise = waitForEvent(dSocket, 'ping:emoji');
+      const emojiAck = await emitAck(kSocket, 'ping:emoji', {
+        toUserId: devi.user.id,
+        emoji: '⚡',
+      });
+      assert.equal(emojiAck.ok, true);
+      assert.equal(emojiAck.delivered, true);
+      assert.equal(emojiAck.emoji, '⚡');
+      const received = await emojiPromise;
+      assert.equal(received.fromUserId, kunjila.user.id);
+      assert.equal(received.fromUsername, 'kunjila');
+      assert.equal(received.emoji, '⚡');
+
+      // Disallowed emoji rejected
+      const badEmoji = await emitAck(kSocket, 'ping:emoji', {
+        toUserId: devi.user.id,
+        emoji: '💀',
+      });
+      assert.equal(badEmoji.ok, false);
+      assert.equal(badEmoji.error.code, 'VALIDATION_ERROR');
+
+      // Blocked peer (Maya was blocked in earlier test) rejected
+      const blockedEmoji = await emitAck(kSocket, 'ping:emoji', {
+        toUserId: maya.user.id,
+        emoji: '👋',
+      });
+      assert.equal(blockedEmoji.ok, false);
+      assert.equal(blockedEmoji.error.code, 'FORBIDDEN_PEER');
+
+      // Muted peer suppresses emoji ping
+      await apiJson(baseUrl, 'PUT', '/api/mutes', {
+        token: devi.token,
+        body: { scope: 'global', durationMinutes: 30 },
+      });
+      let heardWhileMuted = false;
+      dSocket.on('ping:emoji', () => {
+        heardWhileMuted = true;
+      });
+      const mutedPing = await emitAck(kSocket, 'ping:emoji', {
+        toUserId: devi.user.id,
+        emoji: '🔥',
+      });
+      assert.equal(mutedPing.ok, true);
+      assert.equal(mutedPing.delivered, false);
+      assert.equal(mutedPing.muted, true);
+      await new Promise((r) => setTimeout(r, 80));
+      assert.equal(heardWhileMuted, false);
+      await apiJson(baseUrl, 'DELETE', '/api/mutes/global', { token: devi.token });
+
+      // Activity API contains real metadata-only events (emoji_ping, ptt_ping, call_missed, call_completed)
+      const allAct = await apiJson(baseUrl, 'GET', '/api/activity?filter=all&limit=50', {
+        token: devi.token,
+      });
+      assert.equal(allAct.status, 200);
+      const types = new Set(allAct.json.events.map((e) => e.type));
+      assert.ok(types.has('emoji_ping'));
+      assert.ok(types.has('ptt_ping'));
+      assert.ok(types.has('call_missed'));
+      assert.ok(types.has('call_completed'));
+
+      const missedAct = await apiJson(baseUrl, 'GET', '/api/activity?filter=missed&limit=50', {
+        token: devi.token,
+      });
+      assert.equal(missedAct.status, 200);
+      assert.ok(missedAct.json.events.every((e) => e.type === 'call_missed'));
+
+      const callsAct = await apiJson(baseUrl, 'GET', '/api/activity?filter=calls&limit=50', {
+        token: devi.token,
+      });
+      assert.equal(callsAct.status, 200);
+      assert.ok(
+        callsAct.json.events.every((e) => e.type === 'call_missed' || e.type === 'call_completed'),
+      );
+
+      // Remote session revocation disconnects target socket
+      const sExtra = (
+        await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+          body: { provider: 'google', email: 'devi@kenda.local', deviceLabel: 'SecondDevice' },
+        })
+      ).json;
+      const extraSock = await connectSocket(baseUrl, { auth: { token: sExtra.token } });
+      const extraDisconnected = waitForEvent(extraSock, 'disconnect');
+      const revokeRes = await apiJson(baseUrl, 'DELETE', '/api/auth/sessions', {
+        token: devi.token,
+      });
+      assert.equal(revokeRes.status, 200);
+      assert.ok(revokeRes.json.revokedCount >= 1);
+      await extraDisconnected;
+      assert.equal(extraSock.connected, false);
+      extraSock.close();
+    } finally {
+      kSocket.close();
+      dSocket.close();
+      mSocket.close();
+    }
+  });
 });
+

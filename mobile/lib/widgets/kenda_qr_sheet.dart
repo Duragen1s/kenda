@@ -1,12 +1,13 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import '../theme/kenda_colors.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import 'kenda_button.dart';
 import 'kenda_toast.dart';
 
-/// Shared QR Card & Scanner overlay matching updated Stitch screens 04 & 09.
+/// Real scannable QR Card (`qr_flutter`) + honest manual PIN/handle entry fallback.
 Future<void> showKendaQrSheet(
   BuildContext context, {
   required String myPin,
@@ -45,26 +46,42 @@ class _KendaQrSheet extends StatefulWidget {
 }
 
 class _KendaQrSheetState extends State<_KendaQrSheet> {
-  late bool _cameraMode;
-  bool _scanSuccess = false;
+  late bool _manualMode;
+  final TextEditingController _pinCtrl = TextEditingController();
   bool _busy = false;
-  static const _demoScanPin = 'R4T-8W1';
-  static const _demoScanName = 'Dev';
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _cameraMode = widget.startInScanner;
+    _manualMode = widget.startInScanner;
   }
 
-  Future<void> _simulateScan() async {
-    if (_busy) return;
-    setState(() => _busy = true);
+  @override
+  void dispose() {
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitManualPin() async {
+    final val = _pinCtrl.text.trim();
+    if (val.isEmpty) {
+      setState(() => _error = 'enter a friend\'s #pin');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      await widget.onScannedPin(_demoScanPin);
-      if (mounted) setState(() => _scanSuccess = true);
-    } catch (_) {
-      if (mounted) setState(() => _scanSuccess = true);
+      await widget.onScannedPin(val);
+      if (mounted) {
+        Navigator.pop(context);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString().replaceFirst('ApiException', '').trim());
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -72,13 +89,9 @@ class _KendaQrSheetState extends State<_KendaQrSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final sheetBg =
-        isDark ? KendaColors.surfaceContainer : KendaColors.lightBackground;
-    final fg = isDark ? KendaColors.onSurface : KendaColors.lightOnSurface;
-    final muted = isDark
-        ? KendaColors.onSurfaceVariant
-        : KendaColors.lightOnSurfaceVariant;
+    final p = context.kenda;
+    final qrPayload = 'kenda://add/${widget.myPin}';
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Container(
       margin: const EdgeInsets.only(top: 64),
@@ -86,217 +99,208 @@ class _KendaQrSheetState extends State<_KendaQrSheet> {
         left: KendaSpacing.pageMargin,
         right: KendaSpacing.pageMargin,
         top: KendaSpacing.md,
-        bottom: MediaQuery.of(context).padding.bottom + KendaSpacing.lg,
+        bottom:
+            MediaQuery.of(context).padding.bottom + bottomInset + KendaSpacing.lg,
       ),
       decoration: BoxDecoration(
-        color: sheetBg,
+        color: p.bgSurface,
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(KendaRadii.xl),
         ),
+        border: Border(top: BorderSide(color: p.borderSubtle)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: muted.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: KendaSpacing.md),
-          Row(
-            children: [
-              KendaIconButton(
-                icon: Icons.close_rounded,
-                backgroundColor: fg.withValues(alpha: 0.08),
-                iconColor: fg,
-                tooltip: 'Close',
-                onPressed: () => Navigator.pop(context),
-              ),
-              Expanded(
-                child: Text(
-                  _cameraMode ? 'scan qr code' : 'my qr code',
-                  textAlign: TextAlign.center,
-                  style: KendaTypography.titleLg(fg),
-                ),
-              ),
-              const SizedBox(width: 44),
-            ],
-          ),
-          const SizedBox(height: KendaSpacing.lg),
-          if (!_cameraMode) ...[
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Container(
-              padding: const EdgeInsets.all(KendaSpacing.lg),
+              width: 40,
+              height: 4,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(KendaRadii.lg),
+                color: p.borderSubtle,
+                borderRadius: BorderRadius.circular(2),
               ),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.qr_code_2_rounded,
-                    size: 168,
-                    color: Colors.black,
-                  ),
-                  const SizedBox(height: KendaSpacing.sm),
-                  Text(
-                    'PIN: ${widget.myPin}',
-                    style: KendaTypography.monoLg(Colors.black)
-                        .copyWith(fontSize: 20),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: KendaSpacing.md),
-            Text(
-              'let a friend scan to add you',
-              style: KendaTypography.bodyMd(muted),
             ),
             const SizedBox(height: KendaSpacing.md),
             Row(
               children: [
+                KendaIconButton(
+                  icon: Icons.close_rounded,
+                  backgroundColor: p.bgSurfaceElevated,
+                  iconColor: p.textPrimary,
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                ),
                 Expanded(
-                  child: KendaPillButton(
-                    label: 'copy pin',
-                    variant: KendaButtonVariant.dark,
-                    height: 48,
-                    leading: const Icon(
-                      Icons.content_copy_rounded,
-                      size: 18,
-                      color: KendaColors.onSurface,
-                    ),
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: widget.myPin));
-                      showKendaToast(context, 'pin copied!');
-                    },
+                  child: Text(
+                    _manualMode ? 'enter friend pin' : 'my qr code',
+                    textAlign: TextAlign.center,
+                    style: KendaTypography.titleLg(p.textPrimary),
                   ),
                 ),
-                const SizedBox(width: KendaSpacing.sm),
-                Expanded(
-                  child: KendaPillButton(
-                    label: 'scan friend',
-                    height: 48,
-                    leading: const Icon(
-                      Icons.qr_code_scanner_rounded,
-                      size: 18,
-                      color: KendaColors.inverseOnSurface,
-                    ),
-                    onPressed: () => setState(() {
-                      _cameraMode = true;
-                      _scanSuccess = false;
-                    }),
-                  ),
-                ),
+                const SizedBox(width: 44),
               ],
-            ),
-          ] else if (_scanSuccess) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(
-                horizontal: KendaSpacing.lg,
-                vertical: KendaSpacing.xl,
-              ),
-              decoration: BoxDecoration(
-                color: KendaColors.secondary.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(KendaRadii.lg),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 56,
-                    height: 56,
-                    decoration: const BoxDecoration(
-                      color: KendaColors.secondary,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.check_rounded,
-                      color: KendaColors.onSecondary,
-                      size: 32,
-                    ),
-                  ),
-                  const SizedBox(height: KendaSpacing.md),
-                  Text(
-                    'added $_demoScanName!',
-                    style: KendaTypography.headlineMd(fg),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '#$_demoScanPin',
-                    style: KendaTypography.monoMd(muted),
-                  ),
-                ],
-              ),
             ),
             const SizedBox(height: KendaSpacing.lg),
-            Row(
-              children: [
-                Expanded(
-                  child: KendaPillButton(
-                    label: 'scan another',
-                    height: 48,
-                    variant: KendaButtonVariant.dark,
-                    onPressed: () => setState(() => _scanSuccess = false),
-                  ),
-                ),
-                const SizedBox(width: KendaSpacing.sm),
-                Expanded(
-                  child: KendaPillButton(
-                    label: 'done',
-                    height: 48,
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-              ],
-            ),
-          ] else ...[
-            GestureDetector(
-              key: const Key('qr_viewfinder'),
-              onTap: _simulateScan,
-              child: Container(
-                width: 240,
-                height: 240,
+            if (!_manualMode) ...[
+              Container(
+                padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Colors.black,
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(KendaRadii.lg),
-                  border: Border.all(
-                    color: KendaColors.secondary,
-                    width: 3,
-                  ),
+                  border: Border.all(color: p.borderSubtle),
                 ),
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      _busy
-                          ? Icons.hourglass_top_rounded
-                          : Icons.qr_code_2_rounded,
-                      color: Colors.white70,
-                      size: 96,
+                    QrImageView(
+                      key: const Key('kenda_real_qr'),
+                      data: qrPayload,
+                      version: QrVersions.auto,
+                      size: 196,
+                      padding: const EdgeInsets.all(10),
+                      backgroundColor: Colors.white,
+                      eyeStyle: const QrEyeStyle(
+                        eyeShape: QrEyeShape.circle,
+                        color: Colors.black,
+                      ),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.circle,
+                        color: Colors.black,
+                      ),
                     ),
-                    const SizedBox(height: KendaSpacing.sm),
+                    const SizedBox(height: 8),
                     Text(
-                      'tap viewfinder to simulate scan',
-                      textAlign: TextAlign.center,
-                      style: KendaTypography.labelSm(Colors.white70),
+                      widget.displayName.toLowerCase(),
+                      style: KendaTypography.labelLg(Colors.black54),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'PIN: ${widget.myPin}',
+                      style: KendaTypography.monoLg(Colors.black)
+                          .copyWith(fontSize: 20),
                     ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: KendaSpacing.lg),
-            TextButton.icon(
-              onPressed: () => setState(() => _cameraMode = false),
-              icon: Icon(Icons.keyboard_arrow_down_rounded, color: muted),
-              label: Text(
-                'swipe down for QR',
-                style: KendaTypography.labelMd(muted),
+              const SizedBox(height: KendaSpacing.md),
+              Text(
+                'let a friend scan to add you',
+                style: KendaTypography.bodyMd(p.textSecondary),
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                qrPayload,
+                style: KendaTypography.bodySm(p.textSecondary),
+              ),
+              const SizedBox(height: KendaSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: KendaPillButton(
+                      label: 'copy pin',
+                      variant: KendaButtonVariant.dark,
+                      height: 48,
+                      leading: Icon(
+                        Icons.content_copy_rounded,
+                        size: 18,
+                        color: p.textPrimary,
+                      ),
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: widget.myPin));
+                        showKendaToast(
+                          context,
+                          'pin copied!',
+                          icon: Icons.check_circle_rounded,
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: KendaSpacing.sm),
+                  Expanded(
+                    child: KendaPillButton(
+                      label: 'add by pin',
+                      height: 48,
+                      leading: Icon(
+                        Icons.dialpad_rounded,
+                        size: 18,
+                        color: p.inverseFg,
+                      ),
+                      onPressed: () => setState(() {
+                        _manualMode = true;
+                        _error = null;
+                      }),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: p.bgSurfaceElevated,
+                  borderRadius: BorderRadius.circular(KendaRadii.lg),
+                  border: Border.all(color: p.borderSubtle),
+                ),
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 40,
+                      color: p.textSecondary,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'camera scanner unavailable in this build',
+                      textAlign: TextAlign.center,
+                      style: KendaTypography.titleMd(p.textPrimary),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'type your friend\'s 6-character #pin below to send a request instantly',
+                      textAlign: TextAlign.center,
+                      style: KendaTypography.bodySm(p.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: KendaSpacing.md),
+              TextField(
+                key: const Key('qr_manual_pin_input'),
+                controller: _pinCtrl,
+                textCapitalization: TextCapitalization.characters,
+                textAlign: TextAlign.center,
+                style: KendaTypography.monoLg(p.textPrimary),
+                decoration: const InputDecoration(
+                  hintText: 'M5Y-3N8',
+                ),
+                onSubmitted: (_) => _submitManualPin(),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: KendaTypography.bodySm(p.danger),
+                ),
+              ],
+              const SizedBox(height: KendaSpacing.md),
+              KendaPillButton(
+                label: 'send request',
+                loading: _busy,
+                onPressed: _submitManualPin,
+              ),
+              const SizedBox(height: KendaSpacing.sm),
+              TextButton.icon(
+                onPressed: () => setState(() => _manualMode = false),
+                icon: Icon(Icons.qr_code_2_rounded, color: p.textSecondary),
+                label: Text(
+                  'show my qr code',
+                  style: KendaTypography.labelMd(p.textSecondary),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

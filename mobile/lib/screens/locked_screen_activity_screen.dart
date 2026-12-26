@@ -11,7 +11,7 @@ import '../widgets/kenda_avatar.dart';
 import '../widgets/kenda_button.dart';
 import '../widgets/kenda_waveform.dart';
 
-/// Screen 05 — Locked-Screen Live Activity (explicitly labeled interactive in-app preview).
+/// Screen 05 — Locked-Screen Live Activity (interactive in-app preview with atmospheric dark backdrop).
 class LockedScreenActivityScreen extends StatelessWidget {
   const LockedScreenActivityScreen({super.key});
 
@@ -24,16 +24,16 @@ class LockedScreenActivityScreen extends StatelessWidget {
     final speaking = callState.previewSpeaking && !muted;
 
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: Colors.black,
       body: Container(
-        decoration: BoxDecoration(
+        decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              const Color(0xFF141418),
-              KendaColors.background,
-              const Color(0xFF100814),
+              Color(0xFF141418),
+              Color(0xFF000000),
+              Color(0xFF100814),
             ],
           ),
         ),
@@ -45,7 +45,6 @@ class LockedScreenActivityScreen extends StatelessWidget {
             ),
             child: Column(
               children: [
-                // Clear preview label + dismiss
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -69,14 +68,15 @@ class LockedScreenActivityScreen extends StatelessWidget {
                     ),
                     KendaIconButton(
                       icon: Icons.close_rounded,
+                      backgroundColor: const Color(0xFF1C1C1E),
+                      iconColor: Colors.white,
                       tooltip: 'Close preview',
                       onPressed: () => Navigator.maybePop(context),
                     ),
                   ],
                 ),
                 const SizedBox(height: 28),
-                const Icon(Icons.lock_rounded,
-                    color: Colors.white70, size: 22),
+                const Icon(Icons.lock_rounded, color: Colors.white70, size: 22),
                 const SizedBox(height: 8),
                 Text(
                   'Friday, December 25',
@@ -91,14 +91,13 @@ class LockedScreenActivityScreen extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                // Lock-Screen Live Activity Card
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
-                    color: KendaColors.surfaceContainer,
+                    color: const Color(0xFF1C1C1E),
                     borderRadius: BorderRadius.circular(KendaRadii.xl),
-                    border: Border.all(color: KendaColors.outlineVariant),
+                    border: Border.all(color: const Color(0xFF2C2C2E)),
                     boxShadow: [
                       BoxShadow(
                         color: Colors.black.withValues(alpha: 0.6),
@@ -113,9 +112,11 @@ class LockedScreenActivityScreen extends StatelessWidget {
                         children: [
                           KendaAvatar(
                             name: friend.displayName,
+                            assetPath: KendaPortraits.forFriend(
+                              friend.displayName,
+                              id: friend.id,
+                            ),
                             size: 52,
-                            colorHex: friend.avatarColorHex,
-                            emoji: friend.avatarEmoji,
                             isOnline: true,
                             showOnlineDot: true,
                             isMuted: muted,
@@ -127,7 +128,9 @@ class LockedScreenActivityScreen extends StatelessWidget {
                               children: [
                                 Text(
                                   friend.displayName,
-                                  style: KendaTypography.headlineMd(),
+                                  style: KendaTypography.headlineMd(
+                                    Colors.white,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
@@ -205,22 +208,23 @@ class LockedScreenActivityScreen extends StatelessWidget {
                 Text(
                   'native iOS ActivityKit / Android foreground service required outside preview',
                   textAlign: TextAlign.center,
-                  style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
+                  style: KendaTypography.bodySm(const Color(0xFF98989F)),
                 ),
                 const Spacer(),
-                // Decorative lock-screen bottom flashlight & camera buttons
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     KendaIconButton(
                       icon: Icons.flashlight_on_rounded,
                       backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      iconColor: Colors.white,
                       size: 50,
                       onPressed: () {},
                     ),
                     KendaIconButton(
                       icon: Icons.photo_camera_rounded,
                       backgroundColor: Colors.white.withValues(alpha: 0.14),
+                      iconColor: Colors.white,
                       size: 50,
                       onPressed: () {},
                     ),

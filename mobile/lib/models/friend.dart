@@ -14,6 +14,10 @@ class KendaFriend {
     required this.id,
     required this.pin,
     required this.displayName,
+    this.username,
+    this.statusText,
+    this.isFavorite = false,
+    this.nickname,
     this.avatarUrl,
     this.avatarColorHex,
     this.avatarEmoji,
@@ -27,6 +31,10 @@ class KendaFriend {
   final String id;
   final String pin;
   final String displayName;
+  final String? username;
+  final String? statusText;
+  final bool isFavorite;
+  final String? nickname;
   final String? avatarUrl;
   final String? avatarColorHex;
   final String? avatarEmoji;
@@ -35,6 +43,12 @@ class KendaFriend {
   final bool isMutedByMe;
   final DateTime? muteExpiresAt;
   final bool isMutedByFriend;
+
+  /// Effective name shown in lists (private nickname overrides displayName).
+  String get label =>
+      (nickname != null && nickname!.trim().isNotEmpty)
+          ? nickname!.trim()
+          : displayName;
 
   bool get isOnline =>
       presence == PresenceStatus.online || presence == PresenceStatus.inCall;
@@ -45,10 +59,25 @@ class KendaFriend {
     return muteExpiresAt!.isAfter(DateTime.now());
   }
 
+  String get muteRemainingLabel {
+    if (!isEffectivelyMuted) return '';
+    if (muteExpiresAt == null) return 'muted forever';
+    final diff = muteExpiresAt!.difference(DateTime.now());
+    if (diff.inMinutes < 1) return 'muted <1m';
+    if (diff.inHours < 1) return 'muted ${diff.inMinutes}m left';
+    if (diff.inHours < 24) return 'muted ${diff.inHours}h left';
+    return 'muted ${diff.inDays}d left';
+  }
+
   KendaFriend copyWith({
     String? id,
     String? pin,
     String? displayName,
+    String? username,
+    String? statusText,
+    bool? isFavorite,
+    String? nickname,
+    bool clearNickname = false,
     String? avatarUrl,
     String? avatarColorHex,
     String? avatarEmoji,
@@ -63,6 +92,10 @@ class KendaFriend {
       id: id ?? this.id,
       pin: pin ?? this.pin,
       displayName: displayName ?? this.displayName,
+      username: username ?? this.username,
+      statusText: statusText ?? this.statusText,
+      isFavorite: isFavorite ?? this.isFavorite,
+      nickname: clearNickname ? null : (nickname ?? this.nickname),
       avatarUrl: avatarUrl ?? this.avatarUrl,
       avatarColorHex: avatarColorHex ?? this.avatarColorHex,
       avatarEmoji: avatarEmoji ?? this.avatarEmoji,
@@ -80,6 +113,10 @@ class KendaFriend {
       id: (json['id'] ?? '').toString(),
       pin: (json['pin'] ?? '').toString(),
       displayName: (json['displayName'] ?? 'friend').toString(),
+      username: json['username'] as String?,
+      statusText: json['statusText'] as String?,
+      isFavorite: (json['isFavorite'] as bool?) ?? false,
+      nickname: json['nickname'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
       avatarColorHex:
           (json['avatarColor'] ?? json['avatarColorHex']) as String?,
@@ -100,6 +137,10 @@ class KendaFriend {
         'id': id,
         'pin': pin,
         'displayName': displayName,
+        'username': username,
+        'statusText': statusText,
+        'isFavorite': isFavorite,
+        'nickname': nickname,
         'avatarUrl': avatarUrl,
         'avatarColor': avatarColorHex,
         'avatarPreset': avatarEmoji,
@@ -117,6 +158,7 @@ class FriendRequestItem {
     required this.userId,
     required this.pin,
     required this.displayName,
+    this.username,
     this.avatarUrl,
     this.avatarEmoji,
     this.status = 'pending',
@@ -127,6 +169,7 @@ class FriendRequestItem {
   final String userId;
   final String pin;
   final String displayName;
+  final String? username;
   final String? avatarUrl;
   final String? avatarEmoji;
   final String status;
@@ -139,6 +182,7 @@ class FriendRequestItem {
       userId: (from['id'] ?? '').toString(),
       pin: (from['pin'] ?? '').toString(),
       displayName: (from['displayName'] ?? 'friend').toString(),
+      username: from['username'] as String?,
       avatarUrl: from['avatarUrl'] as String?,
       avatarEmoji: (from['avatarPreset'] ?? from['avatarEmoji']) as String?,
       status: (json['status'] ?? 'pending').toString(),
@@ -155,6 +199,7 @@ class FriendRequestItem {
       userId: (to['id'] ?? '').toString(),
       pin: (to['pin'] ?? '').toString(),
       displayName: (to['displayName'] ?? 'friend').toString(),
+      username: to['username'] as String?,
       avatarUrl: to['avatarUrl'] as String?,
       avatarEmoji: (to['avatarPreset'] ?? to['avatarEmoji']) as String?,
       status: (json['status'] ?? 'pending').toString(),
@@ -170,6 +215,7 @@ class LookupResult {
     required this.id,
     required this.pin,
     required this.displayName,
+    this.username,
     this.avatarUrl,
     this.avatarEmoji,
     this.relationship = 'none',
@@ -178,6 +224,7 @@ class LookupResult {
   final String id;
   final String pin;
   final String displayName;
+  final String? username;
   final String? avatarUrl;
   final String? avatarEmoji;
   final String relationship;
@@ -187,6 +234,7 @@ class LookupResult {
       id: (json['id'] ?? '').toString(),
       pin: (json['pin'] ?? '').toString(),
       displayName: (json['displayName'] ?? 'friend').toString(),
+      username: json['username'] as String?,
       avatarUrl: json['avatarUrl'] as String?,
       avatarEmoji: (json['avatarPreset'] ?? json['avatarEmoji']) as String?,
       relationship: (json['relationship'] ?? 'none').toString(),

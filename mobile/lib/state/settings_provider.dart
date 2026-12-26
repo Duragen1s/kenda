@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import '../config/env.dart';
+import '../models/mute.dart';
 import '../services/storage_service.dart';
 
-/// Manages local settings, server URL, demo-mode toggle, permissions, and power moves.
+/// Manages local settings, server URL, theme/accent personalization, PTT mode,
+/// quiet hours, permissions, and power moves.
 class SettingsProvider extends ChangeNotifier {
   SettingsProvider({StorageService? storage})
       : _storage = storage ?? StorageService();
@@ -19,7 +22,10 @@ class SettingsProvider extends ChangeNotifier {
   bool _micPermission = true;
   bool _notifPermission = true;
   bool _bgPermission = false;
-  bool _isDarkMode = true;
+  String _themeModePref = 'dark'; // 'dark' | 'light' | 'system'
+  String _accentPreset = 'red'; // 'red' | 'blue' | 'emerald' | 'purple' | 'amber'
+  String _pttMode = 'hold'; // 'hold' | 'toggle'
+  QuietHoursConfig _quietHours = const QuietHoursConfig();
   String _wallpaperPreset = 'default';
   String _username = '';
   bool _loaded = false;
@@ -34,7 +40,17 @@ class SettingsProvider extends ChangeNotifier {
   bool get micPermission => _micPermission;
   bool get notifPermission => _notifPermission;
   bool get bgPermission => _bgPermission;
-  bool get isDarkMode => _isDarkMode;
+  String get themeModePref => _themeModePref;
+  bool get isDarkMode => _themeModePref != 'light';
+  ThemeMode get themeMode => switch (_themeModePref) {
+        'light' => ThemeMode.light,
+        'system' => ThemeMode.system,
+        _ => ThemeMode.dark,
+      };
+  String get accentPreset => _accentPreset;
+  String get pttMode => _pttMode;
+  bool get isTapToTogglePtt => _pttMode == 'toggle';
+  QuietHoursConfig get quietHours => _quietHours;
   String get wallpaperPreset => _wallpaperPreset;
   String get username => _username;
   bool get loaded => _loaded;
@@ -50,7 +66,10 @@ class SettingsProvider extends ChangeNotifier {
     _micPermission = await _storage.getMicPermission();
     _notifPermission = await _storage.getNotifPermission();
     _bgPermission = await _storage.getBgPermission();
-    _isDarkMode = await _storage.getDarkMode();
+    _themeModePref = await _storage.getThemeMode();
+    _accentPreset = await _storage.getAccentPreset();
+    _pttMode = await _storage.getPttMode();
+    _quietHours = await _storage.getQuietHours();
     _wallpaperPreset = await _storage.getWallpaperPreset();
     _username = await _storage.getUsername();
     _loaded = true;
@@ -140,9 +159,32 @@ class SettingsProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> setThemeModePref(String mode) async {
+    final normalized = (mode == 'light' || mode == 'system') ? mode : 'dark';
+    _themeModePref = normalized;
+    await _storage.setThemeMode(normalized);
+    notifyListeners();
+  }
+
   Future<void> setDarkMode(bool value) async {
-    _isDarkMode = value;
-    await _storage.setDarkMode(value);
+    await setThemeModePref(value ? 'dark' : 'light');
+  }
+
+  Future<void> setAccentPreset(String preset) async {
+    _accentPreset = preset;
+    await _storage.setAccentPreset(preset);
+    notifyListeners();
+  }
+
+  Future<void> setPttMode(String mode) async {
+    _pttMode = mode == 'toggle' ? 'toggle' : 'hold';
+    await _storage.setPttMode(_pttMode);
+    notifyListeners();
+  }
+
+  Future<void> setQuietHours(QuietHoursConfig config) async {
+    _quietHours = config;
+    await _storage.setQuietHours(config);
     notifyListeners();
   }
 

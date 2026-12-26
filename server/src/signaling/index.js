@@ -172,7 +172,17 @@ export function createSignalingServer({ httpServer, config, repos }) {
       const activeCalls = repos.callLogs.findActiveCallsForUser(userId);
       for (const call of activeCalls) {
         const peerId = call.callerId === userId ? call.calleeId : call.callerId;
-        repos.callLogs.markEnded(call.callId, 'ended', 'disconnect', disconnectedAt);
+        const wasActive = call.status === 'active';
+        const ended = repos.callLogs.markEnded(call.callId, 'ended', 'disconnect', disconnectedAt);
+        repos.activity.recordPair({
+          fromUserId: call.callerId,
+          toUserId: call.calleeId,
+          type: wasActive ? 'call_completed' : 'call_missed',
+          durationSec:
+            wasActive && ended?.durationMs != null ? Math.round(ended.durationMs / 1000) : null,
+          callId: call.callId,
+          createdAt: disconnectedAt,
+        });
         if (!repos.blocks.isBlockedEitherWay(userId, peerId)) {
           controller.emitToUser(peerId, 'call:end', {
             callId: call.callId,

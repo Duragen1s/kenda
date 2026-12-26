@@ -5,6 +5,7 @@ import 'package:kenda_mobile/main.dart';
 import 'package:kenda_mobile/services/voice_engine.dart';
 import 'package:kenda_mobile/widgets/kenda_logo.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -32,14 +33,15 @@ void main() {
     );
   }
 
-  testWidgets('01 Onboarding welcome gates let\'s go! on terms checkbox',
+  testWidgets('01 Onboarding welcome matches Stitch (logo only) and gates terms',
       (tester) async {
     setMobileViewport(tester);
     await tester.pumpWidget(buildApp(initialRoute: AppRoutes.welcome));
     await tester.pump();
 
     expect(find.byType(KendaLogo), findsOneWidget);
-    expect(find.text('kenda'), findsOneWidget);
+    // Stitch Screen 01 has NO wordmark text below the logo
+    expect(find.text('kenda'), findsNothing);
     expect(find.text("let's go!"), findsOneWidget);
     expect(find.text('terms & privacy ↗'), findsOneWidget);
 
@@ -65,9 +67,12 @@ void main() {
     expect(find.text('Devi'), findsOneWidget);
     expect(find.text('hold to talk'), findsOneWidget);
     expect(find.byIcon(Icons.person_add_alt_1_rounded), findsOneWidget);
+    // Mobile (<600px) must stay pure Stitch with NO NavigationRail or bottom nav bar
+    expect(find.byType(NavigationRail), findsNothing);
+    expect(find.byType(BottomNavigationBar), findsNothing);
   });
 
-  testWidgets('12 Enter Age blocks <13 with inline error', (tester) async {
+  testWidgets('13 Enter Age blocks <13 with inline error', (tester) async {
     setMobileViewport(tester);
     await tester.pumpWidget(buildApp(initialRoute: AppRoutes.enterAge));
     await tester.pump();
@@ -82,7 +87,7 @@ void main() {
     );
   });
 
-  testWidgets('19 Choose Username validates >=3 chars and shows available badge',
+  testWidgets('Choose Username validates >=3 chars and checks availability',
       (tester) async {
     setMobileViewport(tester);
     await tester.pumpWidget(buildApp(initialRoute: AppRoutes.chooseUsername));
@@ -98,6 +103,7 @@ void main() {
     );
 
     await tester.enterText(find.byKey(const Key('username_input')), 'Ponkra_1');
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
     expect(find.text('available'), findsOneWidget);
   });
@@ -122,29 +128,29 @@ void main() {
     expect(find.text('live audio'), findsOneWidget);
   });
 
-  testWidgets('04 Friends Drawer opens QR code card & scanner sheet',
-      (tester) async {
+  testWidgets('04 Friends Drawer opens REAL QrImageView sheet', (tester) async {
     setMobileViewport(tester);
     await tester.pumpWidget(buildApp(initialRoute: AppRoutes.friendsDrawer));
     await tester.pump();
 
-    expect(find.text('friend requests'), findsNothing);
+    expect(find.byKey(const Key('drawer_requests_banner')), findsOneWidget);
     await tester.tap(find.byKey(const Key('drawer_qr_btn')));
     await tester.pumpAndSettle();
 
     expect(find.text('my qr code'), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
     expect(find.text('let a friend scan to add you'), findsOneWidget);
   });
 
-  testWidgets('All 20 routes render cleanly without overflow at 390x844',
+  testWidgets('All 22 routes render cleanly without overflow at 390x844',
       (tester) async {
     setMobileViewport(tester);
     final allRoutes = KendaApp.routes.keys.toList();
-    expect(allRoutes.length, 20);
+    expect(allRoutes.length, 22);
 
     for (final route in allRoutes) {
       await tester.pumpWidget(buildApp(initialRoute: route));
-      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 60));
       final err = tester.takeException();
       expect(err, isNull, reason: 'Route $route threw an exception: $err');
     }

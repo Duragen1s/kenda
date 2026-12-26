@@ -859,3 +859,382 @@ describe('KENDA Security & Contract Hardening', () => {
   });
 });
 
+describe('KENDA Phase 6 Upgrades', () => {
+  let tmp;
+  let instance;
+  let baseUrl;
+
+  before(async () => {
+    tmp = createTempDbPath('kenda-phase6-test');
+    instance = createServer({
+      dataFile: tmp.dataFile,
+      port: 0,
+      host: '127.0.0.1',
+      env: {
+        NODE_ENV: 'development',
+        DEV_RETURN_OTP: 'true',
+        ENABLE_DEMO_OAUTH: 'true',
+        SEED_DEMO_DATA: 'true',
+      },
+      rateLimitEnabled: false,
+    });
+    const addr = await instance.listen(0, '127.0.0.1');
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+  });
+
+  after(async () => {
+    await instance.close();
+    fs.rmSync(tmp.dir, { recursive: true, force: true });
+  });
+
+  it('supports @username check, update without erasing displayName, conflict 409, teen privacy default, and lookup privacy', async () => {
+    const kAuth = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'kunjila@kenda.local' },
+    });
+    const mayaAuth = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'maya@kenda.local' },
+    });
+    const kToken = kAuth.json.token;
+
+    // Seeded demo usernames present & teen Leo defaults non-discoverable
+    assert.equal(kAuth.json.user.username, 'kunjila');
+    assert.equal(kAuth.json.user.statusText, 'down to talk');
+    assert.equal(kAuth.json.user.discoverableByUsername, true);
+
+    // check-username: available, taken with deterministic suggestions, invalid, self
+    const avail = await apiJson(baseUrl, 'GET', '/api/users/check-username?username=@cool_nova', {
+      token: kToken,
+    });
+    assert.equal(avail.status, 200);
+    assert.equal(avail.json.valid, true);
+    assert.equal(avail.json.available, true);
+    assert.equal(avail.json.username, 'cool_nova');
+    assert.deepEqual(avail.json.suggestions, []);
+
+    const taken = await apiJson(baseUrl, 'GET', '/api/users/check-username?username=devi', {
+      token: kToken,
+    });
+    assert.equal(taken.status, 200);
+    assert.equal(taken.json.valid, true);
+    assert.equal(taken.json.available, false);
+    assert.ok(taken.json.reason);
+    assert.equal(taken.json.suggestions.length, 3);
+    assert.ok(taken.json.suggestions.every((s) => /^[a-z0-9_]{3,24}$/.test(s)));
+
+    const taken2 = await apiJson(baseUrl, 'GET', '/api/users/check-username?username=devi', {
+      token: kToken,
+    });
+    assert.deepEqual(taken.json.suggestions, taken2.json.suggestions); // deterministic
+
+    const bad = await apiJson(baseUrl, 'GET', '/api/users/check-username?username=a!', {
+      token: kToken,
+    });
+    assert.equal(bad.status, 200);
+    assert.equal(bad.json.valid, false);
+    assert.equal(bad.json.available, false);
+
+    // Own username counts as available
+    const own = await apiJson(baseUrl, 'GET', '/api/users/check-username?username=kunjila', {
+      token: kToken,
+    });
+    assert.equal(own.json.available, true);
+
+    // Lookup by ?username= and ?pin=@...
+    const byUsername = await apiJson(baseUrl, 'GET', '/api/users/lookup?username=maya', {
+      token: kToken,
+    });
+    assert.equal(byUsername.status, 200);
+    assert.equal(byUsername.json.user.displayName, 'Maya');
+    assert.equal(byUsername.json.user.username, 'maya');
+
+    const byAtPin = await apiJson(baseUrl, 'GET', '/api/friends/lookup?pin=@devi', {
+      token: kToken,
+    });
+    assert.equal(byAtPin.status, 200);
+    assert.equal(byAtPin.json.user.displayName, 'Devi');
+    assert.equal(byAtPin.json.user.relationship, 'friend');
+
+    // Teen Leo has discoverableByUsername: false -> hidden from non-friend username lookup
+    const hiddenLeo = await apiJson(baseUrl, 'GET', '/api/users/lookup?username=leo', {
+      token: kToken,
+    });
+    assert.equal(hiddenLeo.status, 404);
+    assert.equal(hiddenLeo.json.error.code, 'USER_NOT_FOUND');
+
+    // Once Leo becomes friends with Kunjila, username lookup succeeds for friend
+    const reqLeo = await apiJson(baseUrl, 'POST', '/api/requests', {
+      token: kToken,
+      body: { pin: 'L7O-6R5' },
+    });
+    const leoAuth = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'leo@kenda.local' },
+    });
+    assert.equal(leoAuth.json.user.discoverableByUsername, false);
+    await apiJson(baseUrl, 'POST', `/api/requests/${reqLeo.json.request.id}/accept`, {
+      token: leoAuth.json.token,
+    });
+
+    const friendLeo = await apiJson(baseUrl, 'GET', '/api/users/lookup?username=leo', {
+      token: kToken,
+    });
+    assert.equal(friendLeo.status, 200);
+    assert.equal(friendLeo.json.user.username, 'leo');
+
+    // Clean up friendship
+    await apiJson(baseUrl, 'DELETE', `/api/friends/${leoAuth.json.user.id}`, { token: kToken });
+
+    // Teen age gate automatically sets discoverableByUsername = false
+    const newTeen = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'apple', email: 'newteen6@example.com', displayName: 'NewTeen' },
+    });
+    const ageRes = await apiJson(baseUrl, 'PATCH', '/api/users/me/age', {
+      token: newTeen.json.token,
+      body: { age: 15 },
+    });
+    assert.equal(ageRes.status, 200);
+    assert.equal(ageRes.json.user.isTeenMode, true);
+    assert.equal(ageRes.json.user.discoverableByUsername, false);
+
+    // PATCH /api/users/me updates username & statusText without erasing displayName
+    const patchRes = await apiJson(baseUrl, 'PATCH', '/api/users/me', {
+      token: mayaAuth.json.token,
+      body: { username: '@maya_v2', statusText: 'chilling with coffee', discoverableByUsername: false },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.equal(patchRes.json.user.displayName, 'Maya');
+    assert.equal(patchRes.json.user.username, 'maya_v2');
+    assert.equal(patchRes.json.user.statusText, 'chilling with coffee');
+    assert.equal(patchRes.json.user.discoverableByUsername, false);
+
+    // Collision returns 409 USERNAME_TAKEN
+    const conflictRes = await apiJson(baseUrl, 'PATCH', '/api/users/me', {
+      token: mayaAuth.json.token,
+      body: { username: 'kunjila' },
+    });
+    assert.equal(conflictRes.status, 409);
+    assert.equal(conflictRes.json.error.code, 'USERNAME_TAKEN');
+
+    // Status text > 80 chars rejected
+    const badStatus = await apiJson(baseUrl, 'PATCH', '/api/users/me', {
+      token: mayaAuth.json.token,
+      body: { statusText: 'x'.repeat(81) },
+    });
+    assert.equal(badStatus.status, 400);
+  });
+
+  it('supports active sessions list & remote sign-out without exposing tokens or hashes', async () => {
+    const s1 = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'sessions6@example.com', displayName: 'Sess', deviceLabel: 'Pixel 9' },
+    });
+    const s2 = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'sessions6@example.com', deviceLabel: 'iPad Pro' },
+    });
+    const s3 = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'sessions6@example.com', deviceLabel: 'Laptop' },
+    });
+
+    const list = await apiJson(baseUrl, 'GET', '/api/auth/sessions', { token: s1.json.token });
+    assert.equal(list.status, 200);
+    assert.equal(list.json.sessions.length, 3);
+    const current = list.json.sessions.find((s) => s.isCurrent);
+    assert.ok(current);
+    assert.equal(current.label, 'Pixel 9');
+    for (const row of list.json.sessions) {
+      assert.equal(row.token, undefined);
+      assert.equal(row.tokenHash, undefined);
+    }
+
+    // Cannot revoke another user's session
+    const otherUser = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'other6@example.com', displayName: 'Other' },
+    });
+    const crossRevoke = await apiJson(baseUrl, 'DELETE', `/api/auth/sessions/${current.id}`, {
+      token: otherUser.json.token,
+    });
+    assert.equal(crossRevoke.status, 404);
+
+    // Revoke one owned session (s2)
+    const s2Row = list.json.sessions.find((s) => s.label === 'iPad Pro');
+    const delOne = await apiJson(baseUrl, 'DELETE', `/api/auth/sessions/${s2Row.id}`, {
+      token: s1.json.token,
+    });
+    assert.equal(delOne.status, 200);
+    assert.equal(delOne.json.revoked, true);
+
+    const s2After = await apiJson(baseUrl, 'GET', '/api/auth/me', { token: s2.json.token });
+    assert.equal(s2After.status, 401);
+
+    // Revoke all OTHER sessions keeping s1
+    const delOthers = await apiJson(baseUrl, 'DELETE', '/api/auth/sessions', { token: s1.json.token });
+    assert.equal(delOthers.status, 200);
+    assert.equal(delOthers.json.revokedCount, 1);
+
+    const s3After = await apiJson(baseUrl, 'GET', '/api/auth/me', { token: s3.json.token });
+    assert.equal(s3After.status, 401);
+
+    const s1StillValid = await apiJson(baseUrl, 'GET', '/api/auth/me', { token: s1.json.token });
+    assert.equal(s1StillValid.status, 200);
+  });
+
+  it('supports PIN rotation, redacted data export, favorites/nicknames, quiet hours, and activity pruning/cascade', async () => {
+    const kAuth = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'kunjila@kenda.local' },
+    });
+    const deviAuth = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'devi@kenda.local' },
+    });
+    const kToken = kAuth.json.token;
+    const deviId = deviAuth.json.user.id;
+
+    // Favorites & friend nicknames
+    const badNick = await apiJson(baseUrl, 'PATCH', `/api/friends/${deviId}`, {
+      token: kToken,
+      body: { nickname: 'z'.repeat(33) },
+    });
+    assert.equal(badNick.status, 400);
+
+    const favRes = await apiJson(baseUrl, 'PATCH', `/api/friends/${deviId}`, {
+      token: kToken,
+      body: { isFavorite: true, nickname: 'Bestie' },
+    });
+    assert.equal(favRes.status, 200);
+    assert.equal(favRes.json.isFavorite, true);
+    assert.equal(favRes.json.nickname, 'Bestie');
+
+    const friends = await apiJson(baseUrl, 'GET', '/api/friends', { token: kToken });
+    const deviFriend = friends.json.friends.find((f) => f.id === deviId);
+    assert.ok(deviFriend);
+    assert.equal(deviFriend.isFavorite, true);
+    assert.equal(deviFriend.nickname, 'Bestie');
+    assert.equal(friends.json.friends[0].id, deviId);
+
+    // Clear nickname with null
+    const clearNick = await apiJson(baseUrl, 'PATCH', `/api/friends/${deviId}`, {
+      token: kToken,
+      body: { nickname: null },
+    });
+    assert.equal(clearNick.status, 200);
+    assert.equal(clearNick.json.nickname, null);
+
+    // Non-friend PATCH -> 404
+    const nonFriendPatch = await apiJson(baseUrl, 'PATCH', `/api/friends/00000000-0000-4000-8000-999999999999`, {
+      token: kToken,
+      body: { isFavorite: true },
+    });
+    assert.equal(nonFriendPatch.status, 404);
+
+    // Scheduled quiet hours
+    const badQuiet = await apiJson(baseUrl, 'PUT', '/api/mutes', {
+      token: kToken,
+      body: {
+        quietHours: { enabled: true, startHour: 25, startMinute: 0, endHour: 7, endMinute: 0, tzOffsetMinutes: 0 },
+      },
+    });
+    assert.equal(badQuiet.status, 400);
+
+    const qhRes = await apiJson(baseUrl, 'PUT', '/api/mutes', {
+      token: kToken,
+      body: {
+        quietHours: { enabled: true, startHour: 22, startMinute: 30, endHour: 6, endMinute: 45, tzOffsetMinutes: 330 },
+      },
+    });
+    assert.equal(qhRes.status, 200);
+    assert.equal(qhRes.json.quietHours.enabled, true);
+    assert.equal(qhRes.json.quietHours.startHour, 22);
+    assert.equal(qhRes.json.quietHours.tzOffsetMinutes, 330);
+
+    const mutesGet = await apiJson(baseUrl, 'GET', '/api/mutes', { token: kToken });
+    assert.equal(mutesGet.status, 200);
+    assert.equal(mutesGet.json.quietHours.enabled, true);
+    assert.equal(mutesGet.json.quietHours.endMinute, 45);
+
+    // Verify quiet hours evaluation logic (23:00 IST = 17:30 UTC is inside 22:30-06:45 IST)
+    const insideMs = Date.parse('2026-12-26T17:30:00.000Z');
+    const outsideMs = Date.parse('2026-12-26T06:00:00.000Z'); // 11:30 IST
+    assert.equal(instance.repos.mutes.isMutedForSender(kAuth.json.user.id, deviId, insideMs).muted, true);
+    assert.equal(instance.repos.mutes.isMutedForSender(kAuth.json.user.id, deviId, outsideMs).muted, false);
+
+    // PIN Rotation on a fresh user
+    const rotUser = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'rotate6@example.com', displayName: 'RotateMe' },
+    });
+    const oldPin = rotUser.json.user.pin;
+    const rotated = await apiJson(baseUrl, 'POST', '/api/users/me/rotate-pin', {
+      token: rotUser.json.token,
+    });
+    assert.equal(rotated.status, 200);
+    assert.notEqual(rotated.json.user.pin, oldPin);
+    assert.match(rotated.json.user.pin, /^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
+
+    const oldLookup = await apiJson(baseUrl, 'GET', `/api/users/lookup?pin=${oldPin}`, {
+      token: kToken,
+    });
+    assert.equal(oldLookup.status, 404);
+
+    // Data Export check: redacted JSON with NO tokenHash/otpHash/other users' emails
+    await apiJson(baseUrl, 'POST', '/api/reports', {
+      token: kToken,
+      body: { reportedUserId: deviId, reason: 'test-export' },
+    });
+    await apiJson(baseUrl, 'POST', '/api/feedback', {
+      token: kToken,
+      body: { topic: 'feature idea', message: 'export test note', includeDiagnostics: false },
+    });
+    const exportRes = await apiJson(baseUrl, 'GET', '/api/users/me/export', { token: kToken });
+    assert.equal(exportRes.status, 200);
+    assert.ok(exportRes.json.exportedAt);
+    assert.equal(exportRes.json.profile.username, 'kunjila');
+    assert.ok(Array.isArray(exportRes.json.friends));
+    assert.ok(Array.isArray(exportRes.json.reports));
+    assert.ok(Array.isArray(exportRes.json.feedback));
+    assert.ok(Array.isArray(exportRes.json.activity));
+    assert.ok(Array.isArray(exportRes.json.sessions));
+    assert.equal(exportRes.text.includes('tokenHash'), false);
+    assert.equal(exportRes.text.includes('otpHash'), false);
+    assert.equal(exportRes.text.includes('otpSalt'), false);
+    assert.equal(exportRes.text.includes('devi@kenda.local'), false);
+
+    // Activity log pruning: max 200 per user + cascade on delete
+    const actUser = await apiJson(baseUrl, 'POST', '/api/auth/oauth', {
+      body: { provider: 'google', email: 'act6@example.com', displayName: 'ActUser' },
+    });
+    const actId = actUser.json.user.id;
+    for (let i = 0; i < 205; i += 1) {
+      instance.repos.activity.record({
+        userId: actId,
+        peerId: deviId,
+        type: 'emoji_ping',
+        emoji: '⚡',
+        createdAt: new Date(Date.now() - (210 - i) * 1000).toISOString(),
+      });
+    }
+    const actList = await apiJson(baseUrl, 'GET', '/api/activity?filter=all&limit=200', {
+      token: actUser.json.token,
+    });
+    assert.equal(actList.status, 200);
+    assert.equal(actList.json.events.length, 200);
+    assert.equal(actList.json.events[0].peerUsername, 'devi');
+
+    // Old (>30 days) event pruned
+    instance.store.data.activity_events.push({
+      id: 'old-act-event',
+      userId: actId,
+      peerId: deviId,
+      type: 'call_missed',
+      direction: 'incoming',
+      durationSec: null,
+      emoji: null,
+      callId: null,
+      createdAt: new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString(),
+    });
+    const pruned = instance.repos.prune();
+    assert.ok(pruned.prunedActivityEvents >= 1);
+
+    // Cascade delete cleans up activity_events
+    await apiJson(baseUrl, 'DELETE', '/api/users/me', { token: actUser.json.token });
+    assert.equal(
+      instance.store.data.activity_events.filter((e) => e.userId === actId || e.peerId === actId).length,
+      0,
+    );
+  });
+});

@@ -5,6 +5,7 @@ import '../config/routes.dart';
 import '../state/auth_provider.dart';
 import '../state/friends_provider.dart';
 import '../theme/kenda_colors.dart';
+import '../theme/kenda_palette.dart';
 import '../theme/kenda_theme.dart';
 import '../theme/kenda_typography.dart';
 import '../widgets/kenda_avatar.dart';
@@ -12,7 +13,12 @@ import '../widgets/kenda_button.dart';
 import '../widgets/kenda_sheet.dart';
 import '../widgets/kenda_toast.dart';
 
-/// Screen 17 — Danger Zone (log out & delete account with 5s safety countdown modal).
+/// Screen 17 — Danger Zone matching Google Stitch pixel-for-pixel:
+/// Top drag handle, huge centered purple `×` circle, `danger zone`, compact profile pill (`active`),
+/// card 1 (`log out of KENDA` + solid red `log out` pill),
+/// card 2 (`delete account` + red-outlined dark `delete account` pill),
+/// link to export data, and bottom `close` text.
+/// Keeps the 5-second countdown + `DELETE` confirmation sheet!
 class DangerZoneScreen extends StatelessWidget {
   const DangerZoneScreen({super.key});
 
@@ -74,10 +80,11 @@ class DangerZoneScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final user = context.watch<AuthProvider>().currentOrDemoUser;
 
     return Scaffold(
-      backgroundColor: KendaColors.background,
+      backgroundColor: p.bgCanvas,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.symmetric(
@@ -85,31 +92,59 @@ class DangerZoneScreen extends StatelessWidget {
             vertical: KendaSpacing.md,
           ),
           children: [
-            Row(
-              children: [
-                KendaIconButton(
-                  icon: Icons.chevron_left_rounded,
-                  tooltip: 'Back',
-                  onPressed: () => Navigator.maybePop(context),
+            // Stitch top drag handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: p.borderSubtle,
+                  borderRadius: BorderRadius.circular(KendaRadii.full),
                 ),
-              ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Text('danger zone', style: KendaTypography.displayLgMobile()),
+            const SizedBox(height: 22),
+            // Huge centered purple X circle (Stitch Screen 17!)
+            Center(
+              child: Container(
+                width: 72,
+                height: 72,
+                decoration: const BoxDecoration(
+                  color: KendaColors.tertiary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white,
+                  size: 38,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Center(
+              child: Text(
+                'danger zone',
+                style: KendaTypography.displayLgMobile(p.textPrimary),
+              ),
+            ),
             const SizedBox(height: 6),
-            Text(
-              'manage your session or delete your account',
-              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+            Center(
+              child: Text(
+                'manage your session or delete your account',
+                style: KendaTypography.bodyMd(p.textSecondary),
+              ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+            // Compact profile pill (`active`)
             KendaSquircleCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              radius: KendaRadii.full,
               child: Row(
                 children: [
                   KendaAvatar(
                     name: user.displayName,
-                    size: 52,
-                    colorHex: user.avatarColorHex,
-                    emoji: user.avatarEmoji,
+                    assetPath: KendaPortraits.currentUser,
+                    size: 40,
                     isOnline: true,
                     showOnlineDot: true,
                   ),
@@ -119,12 +154,10 @@ class DangerZoneScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(user.displayName,
-                            style: KendaTypography.titleLg()),
+                            style: KendaTypography.titleMd(p.textPrimary)),
                         Text(
                           'PIN: ${user.pin}',
-                          style: KendaTypography.monoMd(
-                            KendaColors.onSurfaceVariant,
-                          ),
+                          style: KendaTypography.monoMd(p.textSecondary),
                         ),
                       ],
                     ),
@@ -138,55 +171,92 @@ class DangerZoneScreen extends StatelessWidget {
                     ),
                     child: Text(
                       'active',
-                      style: KendaTypography.labelSm(KendaColors.secondary),
+                      style: KendaTypography.labelSm(p.statusOnline),
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 18),
+            // Card 1: Log out with solid red `log out` pill (Stitch Screen 17)
             KendaSquircleCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('log out of KENDA', style: KendaTypography.titleLg()),
+                  Text('log out of KENDA',
+                      style: KendaTypography.titleLg(p.textPrimary)),
                   const SizedBox(height: 4),
                   Text(
                     'you will stop receiving live voice calls until you sign back in.',
-                    style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
+                    style: KendaTypography.bodySm(p.textSecondary),
                   ),
                   const SizedBox(height: 14),
                   KendaPillButton(
                     label: 'log out',
-                    variant: KendaButtonVariant.dark,
+                    variant: KendaButtonVariant.red,
                     onPressed: () => _confirmLogout(context),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 14),
+            // Card 2: Delete account with red-outlined dark `delete account` pill (Stitch Screen 17)
             KendaSquircleCard(
-              color: KendaColors.errorContainer.withValues(alpha: 0.25),
-              borderColor: KendaColors.error.withValues(alpha: 0.4),
+              borderColor: p.danger.withValues(alpha: 0.5),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'delete account',
-                    style: KendaTypography.titleLg(KendaColors.error),
+                    style: KendaTypography.titleLg(p.danger),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'permanently erase your profile, friend list, and PIN. this cannot be undone.',
-                    style: KendaTypography.bodySm(KendaColors.onSurfaceVariant),
+                    style: KendaTypography.bodySm(p.textSecondary),
                   ),
                   const SizedBox(height: 14),
-                  KendaPillButton(
-                    label: 'delete account',
-                    variant: KendaButtonVariant.red,
-                    onPressed: () => _confirmDeleteAccount(context),
+                  GestureDetector(
+                    onTap: () => _confirmDeleteAccount(context),
+                    child: Container(
+                      width: double.infinity,
+                      height: 54,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: p.bgSurfaceElevated,
+                        borderRadius: BorderRadius.circular(KendaRadii.full),
+                        border: Border.all(color: p.danger, width: 1.5),
+                      ),
+                      child: Text(
+                        'delete account',
+                        style: KendaTypography.titleLg(p.danger),
+                      ),
+                    ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Center(
+              child: TextButton.icon(
+                onPressed: () =>
+                    Navigator.pushNamed(context, AppRoutes.safetyPrivacy),
+                icon: Icon(Icons.download_rounded,
+                    size: 16, color: p.textSecondary),
+                label: Text(
+                  'export my data first →',
+                  style: KendaTypography.labelMd(p.textSecondary),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: TextButton(
+                onPressed: () => Navigator.maybePop(context),
+                child: Text(
+                  'close',
+                  style: KendaTypography.titleMd(p.textSecondary),
+                ),
               ),
             ),
           ],
@@ -253,6 +323,7 @@ class _CountdownConfirmSheetState extends State<_CountdownConfirmSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final p = context.kenda;
     final wordOk = !widget.requireDeleteWord ||
         _deleteCtrl.text.trim().toUpperCase() == 'DELETE';
     final canConfirm = _secondsLeft == 0 && wordOk;
@@ -267,12 +338,13 @@ class _CountdownConfirmSheetState extends State<_CountdownConfirmSheet> {
           children: [
             Icon(widget.icon, size: 36, color: widget.iconColor),
             const SizedBox(height: 10),
-            Text(widget.title, style: KendaTypography.headlineMd()),
+            Text(widget.title,
+                style: KendaTypography.headlineMd(p.textPrimary)),
             const SizedBox(height: 6),
             Text(
               widget.message,
               textAlign: TextAlign.center,
-              style: KendaTypography.bodyMd(KendaColors.onSurfaceVariant),
+              style: KendaTypography.bodyMd(p.textSecondary),
             ),
             if (widget.requireDeleteWord) ...[
               const SizedBox(height: 14),
@@ -280,7 +352,7 @@ class _CountdownConfirmSheetState extends State<_CountdownConfirmSheet> {
                 controller: _deleteCtrl,
                 textAlign: TextAlign.center,
                 textCapitalization: TextCapitalization.characters,
-                style: KendaTypography.monoLg(KendaColors.error),
+                style: KendaTypography.monoLg(p.danger),
                 decoration: const InputDecoration(hintText: 'DELETE'),
                 onChanged: (_) => setState(() {}),
               ),
@@ -291,11 +363,9 @@ class _CountdownConfirmSheetState extends State<_CountdownConfirmSheet> {
               child: LinearProgressIndicator(
                 value: progress,
                 minHeight: 4,
-                backgroundColor: KendaColors.surfaceHigh,
+                backgroundColor: p.bgSurfaceElevated,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  widget.isDestructive
-                      ? KendaColors.primary
-                      : KendaColors.accentYellow,
+                  widget.isDestructive ? p.brandPrimary : p.accentWarn,
                 ),
               ),
             ),

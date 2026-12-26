@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'config/routes.dart';
+import 'screens/activity_screen.dart';
 import 'screens/add_first_friend_screen.dart';
 import 'screens/add_friend_pin_screen.dart';
 import 'screens/choose_username_screen.dart';
@@ -18,6 +19,7 @@ import 'screens/legal_stuff_screen.dart';
 import 'screens/locked_screen_activity_screen.dart';
 import 'screens/onboarding_welcome_screen.dart';
 import 'screens/power_moves_screen.dart';
+import 'screens/safety_privacy_screen.dart';
 import 'screens/send_feedback_screen.dart';
 import 'screens/settings_screen.dart';
 import 'screens/sign_in_selection_screen.dart';
@@ -27,6 +29,7 @@ import 'services/api_client.dart';
 import 'services/signaling_service.dart';
 import 'services/storage_service.dart';
 import 'services/voice_engine.dart';
+import 'state/activity_provider.dart';
 import 'state/auth_provider.dart';
 import 'state/call_provider.dart';
 import 'state/friends_provider.dart';
@@ -90,14 +93,16 @@ class KendaApp extends StatelessWidget {
             const IncomingFriendRequestScreen(), // 10
         AppRoutes.liveCall: (_) => const ConnectingLiveCallScreen(), // 11
         AppRoutes.friendOptions: (_) => const FriendOptionsMuteSheet(), // 12
-        AppRoutes.enterAge: (_) => const EnterAgeScreen(), // 12
-        AppRoutes.editProfile: (_) => const EditProfileScreen(), // 13
-        AppRoutes.powerMoves: (_) => const PowerMovesScreen(), // 14
-        AppRoutes.legalStuff: (_) => const LegalStuffScreen(), // 15
-        AppRoutes.sendFeedback: (_) => const SendFeedbackScreen(), // 16
-        AppRoutes.dangerZone: (_) => const DangerZoneScreen(), // 17
-        AppRoutes.verifyOtp: (_) => const VerifyOtpScreen(), // 18
-        AppRoutes.chooseUsername: (_) => const ChooseUsernameScreen(), // 19
+        AppRoutes.enterAge: (_) => const EnterAgeScreen(), // 13
+        AppRoutes.editProfile: (_) => const EditProfileScreen(), // 14
+        AppRoutes.powerMoves: (_) => const PowerMovesScreen(), // 15
+        AppRoutes.legalStuff: (_) => const LegalStuffScreen(), // 16
+        AppRoutes.sendFeedback: (_) => const SendFeedbackScreen(), // 17
+        AppRoutes.dangerZone: (_) => const DangerZoneScreen(), // 18
+        AppRoutes.verifyOtp: (_) => const VerifyOtpScreen(), // 19
+        AppRoutes.chooseUsername: (_) => const ChooseUsernameScreen(), // 20
+        AppRoutes.activity: (_) => const ActivityScreen(), // 21
+        AppRoutes.safetyPrivacy: (_) => const SafetyPrivacyScreen(), // 22
       };
 
   @override
@@ -132,15 +137,20 @@ class KendaApp extends StatelessWidget {
             voiceEngine: voiceEngine,
           ),
         ),
+        ChangeNotifierProvider(
+          create: (_) => ActivityProvider(
+            api: resolvedApi,
+            signaling: resolvedSignaling,
+          ),
+        ),
       ],
       child: Consumer<SettingsProvider>(
         builder: (_, settingsState, _) => MaterialApp(
           title: 'kenda',
           debugShowCheckedModeBanner: false,
-          theme: KendaTheme.light,
-          darkTheme: KendaTheme.dark,
-          themeMode:
-              settingsState.isDarkMode ? ThemeMode.dark : ThemeMode.light,
+          theme: KendaTheme.lightWith(settingsState.accentPreset),
+          darkTheme: KendaTheme.darkWith(settingsState.accentPreset),
+          themeMode: settingsState.themeMode,
           initialRoute: initialRoute,
           routes: routes,
         ),

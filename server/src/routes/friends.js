@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { sanitizePublicUser } from '../db/repositories.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { normalizePin } from '../lib/pin.js';
-import { ensureObject, validateId } from '../lib/validation.js';
+import { ensureObject, validateFriendNickname, validateId } from '../lib/validation.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { createIpRateLimiter, createUserRateLimiter } from '../middleware/rateLimit.js';
+import { lookupUserByQuery } from './users.js';
 
 export function createFriendsRouter({ repos, signaling, limiters = {} }) {
   const router = Router();
@@ -14,28 +15,14 @@ export function createFriendsRouter({ repos, signaling, limiters = {} }) {
   const lookupUserLimiter =
     limiters.lookupUser ?? createUserRateLimiter({ windowMs: 60_000, max: 20, code: 'RATE_LIMITED' });
 
-  // Alias of GET /api/users/lookup?pin=...
+  // Alias of GET /api/users/lookup?pin=... or ?username=...
   router.get('/lookup', lookupIpLimiter, requireAuth, lookupUserLimiter, (req, res) => {
-    const pin = normalizePin(req.query.pin);
-    if (!pin) {
-      throw badRequest('INVALID_PIN', 'enter a valid 6-character pin');
-    }
-
-    const target = repos.users.findByPin(pin);
-    if (!target) {
-      throw notFound('USER_NOT_FOUND', 'no user found with that pin');
-    }
-
-    if (target.id !== req.auth.user.id && repos.blocks.isBlockedEitherWay(req.auth.user.id, target.id)) {
-      throw notFound('USER_NOT_FOUND', 'no user found with that pin');
-    }
-
-    res.status(200).json({
-      user: {
-        ...sanitizePublicUser(target),
-        relationship: repos.getRelationship(req.auth.user.id, target.id),
-      },
+    const user = lookupUserByQuery({
+      repos,
+      viewer: req.auth.user,
+      query: req.query,
     });
+    res.status(200).json({ user });
   });
 
   router.get('/', requireAuth, (req, res) => {
@@ -46,6 +33,47 @@ export function createFriendsRouter({ repos, signaling, limiters = {} }) {
     res.status(200).json({
       friends,
       globalMute,
+    });
+  });
+
+  router.patch('/:friendId', requireAuth, (req, res) => {
+    const userId = req.auth.user.id;
+    const friendId = validateId(req.params.friendId, 'friendId');
+    const obj = ensureObject(req.body);
+
+    const patch = {};
+    if (Object.prototype.hasOwnProperty.call(obj, 'isFavorite')) {
+      if (typeof obj.isFavorite !== 'boolean') {
+        throw badRequest('VALIDATION_ERROR', 'isFavorite must be a boolean', {
+          field: 'isFavorite',
+        });
+      }
+      patch.isFavorite = obj.isFavorite;
+    }
+    if (Object.prototype.hasOwnProperty.call(obj, 'nickname')) {
+      patch.nickname = validateFriendNickname(obj.nickname);
+    }
+
+    if (Object.keys(patch).length === 0) {
+      throw badRequest('VALIDATION_ERROR', 'provide isFavorite or nickname to update');
+    }
+
+    if (
+      !repos.friendships.areFriends(userId, friendId) ||
+      repos.blocks.isBlockedEitherWay(userId, friendId)
+    ) {
+      throw notFound('FRIENDSHIP_NOT_FOUND', 'friend not found');
+    }
+
+    const updated = repos.friendships.updateMeta(userId, friendId, patch);
+    if (!updated) {
+      throw notFound('FRIENDSHIP_NOT_FOUND', 'friend not found');
+    }
+
+    res.status(200).json({
+      friendId,
+      isFavorite: updated.isFavorite,
+      nickname: updated.nickname,
     });
   });
 
@@ -191,6 +219,11 @@ export function createRequestsRouter({ repos, signaling, limiters = {} }) {
 
     repos.friendRequests.respond(request.id, 'accepted');
     repos.friendships.create(request.fromUserId, request.toUserId);
+    repos.activity.recordPair({
+      fromUserId: request.fromUserId,
+      toUserId: request.toUserId,
+      type: 'friend_accepted',
+    });
 
     const senderPresence = signaling.getLivePresence(sender);
     const myPresence = signaling.getLivePresence(me);

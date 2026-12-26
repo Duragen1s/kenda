@@ -14,6 +14,7 @@ export const EMPTY_COLLECTIONS = Object.freeze([
   'reports',
   'feedback',
   'call_logs',
+  'activity_events',
 ]);
 
 export function createEmptyData() {
@@ -29,6 +30,7 @@ export function createEmptyData() {
     reports: [],
     feedback: [],
     call_logs: [],
+    activity_events: [],
   };
 }
 

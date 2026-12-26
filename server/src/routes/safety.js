@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { badRequest, notFound } from '../lib/errors.js';
-import { ensureObject, validateId } from '../lib/validation.js';
+import { ensureObject, validateId, validateQuietHours } from '../lib/validation.js';
 import { createRequireAuth } from '../middleware/auth.js';
 import { createUserRateLimiter } from '../middleware/rateLimit.js';
 
@@ -53,6 +53,22 @@ export function createMutesRouter({ repos, signaling }) {
   router.put('/', requireAuth, (req, res) => {
     const obj = ensureObject(req.body);
     const userId = req.auth.user.id;
+    const hasScope = Object.prototype.hasOwnProperty.call(obj, 'scope') && obj.scope !== undefined;
+    const hasQuietHours = Object.prototype.hasOwnProperty.call(obj, 'quietHours');
+
+    let updatedQuietHours = null;
+    if (hasQuietHours) {
+      const validated = validateQuietHours(obj.quietHours);
+      updatedQuietHours = repos.users.updateQuietHours(userId, validated);
+      if (!hasScope) {
+        signaling.emitToUser(userId, 'mute:updated', {
+          scope: 'quiet_hours',
+          quietHours: updatedQuietHours,
+        });
+        return res.status(200).json({ quietHours: updatedQuietHours });
+      }
+    }
+
     const scope = typeof obj.scope === 'string' ? obj.scope.trim().toLowerCase() : '';
 
     if (scope !== 'global' && scope !== 'friend') {
@@ -87,7 +103,11 @@ export function createMutesRouter({ repos, signaling }) {
       });
     }
 
-    res.status(200).json({ mute });
+    const response = { mute };
+    if (updatedQuietHours !== null) {
+      response.quietHours = updatedQuietHours;
+    }
+    res.status(200).json(response);
   });
 
   // Register /global BEFORE /:friendId
@@ -171,7 +191,16 @@ export function createBlocksRouter({ repos, signaling }) {
     const nowIso = new Date().toISOString();
     const activeCalls = repos.callLogs.findActiveCallsBetween(blockerId, blockedId);
     for (const call of activeCalls) {
-      repos.callLogs.markEnded(call.callId, 'ended', 'blocked', nowIso);
+      const wasActive = call.status === 'active';
+      const ended = repos.callLogs.markEnded(call.callId, 'ended', 'blocked', nowIso);
+      repos.activity.recordPair({
+        fromUserId: call.callerId,
+        toUserId: call.calleeId,
+        type: wasActive ? 'call_completed' : 'call_missed',
+        durationSec: wasActive && ended?.durationMs != null ? Math.round(ended.durationMs / 1000) : null,
+        callId: call.callId,
+        createdAt: nowIso,
+      });
       if (signaling) {
         const payload = {
           callId: call.callId,

@@ -23,6 +23,7 @@ class CallProvider extends ChangeNotifier {
   final VoiceEngine voiceEngine;
 
   StreamSubscription<SignalingEvent>? _sigSub;
+  StreamSubscription<SignalingConnectionState>? _connSub;
   Timer? _callTimer;
   Timer? _connectTimer;
   String? _activePttSessionId;
@@ -35,12 +36,17 @@ class CallProvider extends ChangeNotifier {
   ActiveCallState _call = const ActiveCallState();
   bool _previewMuted = false;
   bool _previewSpeaking = true;
+  String? _lastEmojiPing;
+  int _emojiPingNonce = 0;
 
   PttStatus get pttStatus => _pttStatus;
   ActiveCallState get call => _call;
   bool get isHoldingPtt => _pttStatus == PttStatus.speaking;
   bool get previewMuted => _previewMuted;
   bool get previewSpeaking => _previewSpeaking;
+  SignalingConnectionState get connectionState => signaling.connectionState;
+  String? get lastEmojiPing => _lastEmojiPing;
+  int get emojiPingNonce => _emojiPingNonce;
 
   void _wireCallbacks() {
     voiceEngine.onIceCandidate = (candidate) {
@@ -67,6 +73,7 @@ class CallProvider extends ChangeNotifier {
     };
 
     _sigSub = signaling.events.listen(_onSignalingEvent);
+    _connSub = signaling.connectionStateStream.listen((_) => notifyListeners());
   }
 
   List<Map<String, dynamic>>? _parseIceServers(dynamic raw) {
@@ -156,6 +163,18 @@ class CallProvider extends ChangeNotifier {
     if (friend != null && sid != null) {
       signaling.pttStop(toUserId: friend.id, sessionId: sid);
     }
+  }
+
+  void sendEmojiPing(KendaFriend friend, String emoji) {
+    try {
+      HapticFeedback.lightImpact();
+    } catch (_) {}
+    _lastEmojiPing = emoji;
+    _emojiPingNonce++;
+    if (signaling.isConnected) {
+      signaling.sendEmojiPing(toUserId: friend.id, emoji: emoji);
+    }
+    notifyListeners();
   }
 
   Future<void> startLiveCall(
@@ -388,6 +407,11 @@ class CallProvider extends ChangeNotifier {
           _pttStatus = PttStatus.idle;
           notifyListeners();
         }
+      case 'ping:emoji':
+        final emoji = (event.payload['emoji'] ?? '👋').toString();
+        _lastEmojiPing = emoji;
+        _emojiPingNonce++;
+        notifyListeners();
       case 'call:invite':
         final callId = event.payload['callId']?.toString();
         final fromUserId = event.payload['fromUserId']?.toString();
@@ -499,6 +523,7 @@ class CallProvider extends ChangeNotifier {
   void dispose() {
     _cancelTimers();
     _sigSub?.cancel();
+    _connSub?.cancel();
     voiceEngine.dispose();
     super.dispose();
   }

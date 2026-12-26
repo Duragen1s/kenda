@@ -1,5 +1,5 @@
 import { newId } from '../lib/crypto.js';
-import { validatePresenceStatus } from '../lib/validation.js';
+import { validateEmojiPing, validatePresenceStatus } from '../lib/validation.js';
 import { createSocketRateLimiter } from '../middleware/rateLimit.js';
 
 const ALLOWED_SDP_TYPES = new Set(['offer', 'answer', 'pranswer', 'rollback']);
@@ -194,6 +194,13 @@ export function registerSignalingHandlers({ socket, repos, config, controller })
       status: 'active',
       startedAt,
     });
+    repos.activity.recordPair({
+      fromUserId,
+      toUserId: authz.toUserId,
+      type: 'ptt_ping',
+      callId: sessionId,
+      createdAt: startedAt,
+    });
 
     controller.emitToUser(authz.toUserId, 'ptt:start', {
       sessionId,
@@ -360,7 +367,15 @@ export function registerSignalingHandlers({ socket, repos, config, controller })
       return fail(socket, ack, callAuthz.code, callAuthz.message);
     }
 
-    repos.callLogs.markEnded(callAuthz.callId, 'declined', 'declined');
+    const endedAt = new Date().toISOString();
+    repos.callLogs.markEnded(callAuthz.callId, 'declined', 'declined', endedAt);
+    repos.activity.recordPair({
+      fromUserId: callAuthz.log.callerId,
+      toUserId: callAuthz.log.calleeId,
+      type: 'call_missed',
+      callId: callAuthz.callId,
+      createdAt: endedAt,
+    });
 
     controller.emitToUser(authz.toUserId, 'call:decline', {
       callId: callAuthz.callId,
@@ -385,7 +400,15 @@ export function registerSignalingHandlers({ socket, repos, config, controller })
       return fail(socket, ack, callAuthz.code, callAuthz.message);
     }
 
-    repos.callLogs.markEnded(callAuthz.callId, 'ghosted', 'ghosted');
+    const endedAt = new Date().toISOString();
+    repos.callLogs.markEnded(callAuthz.callId, 'ghosted', 'ghosted', endedAt);
+    repos.activity.recordPair({
+      fromUserId: callAuthz.log.callerId,
+      toUserId: callAuthz.log.calleeId,
+      type: 'call_missed',
+      callId: callAuthz.callId,
+      createdAt: endedAt,
+    });
 
     controller.emitToUser(authz.toUserId, 'call:ghost', {
       callId: callAuthz.callId,
@@ -423,8 +446,19 @@ export function registerSignalingHandlers({ socket, repos, config, controller })
       return fail(socket, ack, 'CALL_NOT_FOUND', 'call has already ended');
     }
 
+    const wasActive = log.status === 'active';
+    const endedAt = new Date().toISOString();
     const reason = log.callerId === fromUserId ? 'caller_end' : 'callee_end';
-    repos.callLogs.markEnded(callId, 'ended', reason);
+    const ended = repos.callLogs.markEnded(callId, 'ended', reason, endedAt);
+
+    repos.activity.recordPair({
+      fromUserId: log.callerId,
+      toUserId: log.calleeId,
+      type: wasActive ? 'call_completed' : 'call_missed',
+      durationSec: wasActive && ended?.durationMs != null ? Math.round(ended.durationMs / 1000) : null,
+      callId,
+      createdAt: endedAt,
+    });
 
     controller.emitToUser(authz.toUserId, 'call:end', {
       callId,
@@ -523,5 +557,63 @@ export function registerSignalingHandlers({ socket, repos, config, controller })
     });
 
     respond(socket, ack, { ok: true });
+  });
+
+  socket.on('ping:emoji', (payload, ack) => {
+    if (!checkRateLimit(ack)) return;
+    if (!isPlainObject(payload)) {
+      return fail(socket, ack, 'VALIDATION_ERROR', 'invalid emoji ping payload');
+    }
+    const authz = authorizePeer(payload.toUserId);
+    if (!authz.ok) {
+      return fail(socket, ack, authz.code, authz.message);
+    }
+    const emoji = validateEmojiPing(payload.emoji);
+    if (!emoji) {
+      return fail(socket, ack, 'VALIDATION_ERROR', 'emoji must be one of the allowed quick pings');
+    }
+
+    const pingId = newId();
+    const sentAt = new Date().toISOString();
+    const muteInfo = repos.mutes.isMutedForSender(authz.toUserId, fromUserId);
+
+    if (muteInfo.muted) {
+      return respond(socket, ack, {
+        ok: true,
+        id: pingId,
+        delivered: false,
+        muted: true,
+        recipientStatus: 'dnd',
+        emoji,
+        sentAt,
+      });
+    }
+
+    const sender = repos.users.findById(fromUserId);
+    repos.activity.recordPair({
+      fromUserId,
+      toUserId: authz.toUserId,
+      type: 'emoji_ping',
+      emoji,
+      createdAt: sentAt,
+    });
+
+    controller.emitToUser(authz.toUserId, 'ping:emoji', {
+      id: pingId,
+      fromUserId,
+      fromDisplayName: sender?.displayName ?? 'friend',
+      fromUsername: sender?.username ?? null,
+      emoji,
+      sentAt,
+    });
+
+    respond(socket, ack, {
+      ok: true,
+      id: pingId,
+      delivered: true,
+      muted: false,
+      emoji,
+      sentAt,
+    });
   });
 }

@@ -7,9 +7,41 @@ import {
   timingSafeHexEqual,
 } from '../lib/crypto.js';
 import { generateUniquePin } from '../lib/pin.js';
+import { DEFAULT_QUIET_HOURS, isInQuietHours } from '../lib/validation.js';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const ACTIVITY_MAX_PER_USER = 200;
+const ACTIVITY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export const ALLOWED_ACTIVITY_TYPES = Object.freeze([
+  'call_missed',
+  'call_completed',
+  'ptt_ping',
+  'emoji_ping',
+  'friend_accepted',
+]);
+
+function normalizeQuietHoursOutput(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_QUIET_HOURS };
+  }
+  return {
+    enabled: Boolean(raw.enabled),
+    startHour: Number.isInteger(raw.startHour) ? raw.startHour : DEFAULT_QUIET_HOURS.startHour,
+    startMinute: Number.isInteger(raw.startMinute) ? raw.startMinute : DEFAULT_QUIET_HOURS.startMinute,
+    endHour: Number.isInteger(raw.endHour) ? raw.endHour : DEFAULT_QUIET_HOURS.endHour,
+    endMinute: Number.isInteger(raw.endMinute) ? raw.endMinute : DEFAULT_QUIET_HOURS.endMinute,
+    tzOffsetMinutes: Number.isInteger(raw.tzOffsetMinutes)
+      ? raw.tzOffsetMinutes
+      : DEFAULT_QUIET_HOURS.tzOffsetMinutes,
+  };
+}
+
+function resolveDiscoverable(user) {
+  if (typeof user.discoverableByUsername === 'boolean') return user.discoverableByUsername;
+  return !user.isTeenMode;
+}
 
 function canonicalPair(idA, idB) {
   return idA < idB ? [idA, idB] : [idB, idA];
@@ -26,7 +58,10 @@ export function sanitizeUser(user) {
   const result = {
     id: user.id,
     pin: user.pin,
+    username: user.username ?? null,
     displayName: user.displayName,
+    statusText: user.statusText ?? null,
+    discoverableByUsername: resolveDiscoverable(user),
     avatarUrl: user.avatarUrl ?? null,
     email: user.email ?? null,
     phone: user.phone ?? null,
@@ -48,7 +83,10 @@ export function sanitizePublicUser(user) {
   const result = {
     id: user.id,
     pin: user.pin,
+    username: user.username ?? null,
     displayName: user.displayName,
+    statusText: user.statusText ?? null,
+    discoverableByUsername: resolveDiscoverable(user),
     avatarUrl: user.avatarUrl ?? null,
   };
   if (user.avatarColor !== undefined) result.avatarColor = user.avatarColor;
@@ -65,12 +103,65 @@ export function createRepositories(store) {
     return data.mutes.length !== before;
   }
 
+  function pruneActivityEvents(nowMs = Date.now(), targetUserIds = null) {
+    if (!Array.isArray(data.activity_events)) {
+      data.activity_events = [];
+      return false;
+    }
+    const before = data.activity_events.length;
+    const cutoffMs = nowMs - ACTIVITY_RETENTION_MS;
+
+    // 1. Remove expired events (> 30 days)
+    let remaining = data.activity_events.filter((e) => {
+      const ts = new Date(e.createdAt).getTime();
+      return !Number.isNaN(ts) && ts >= cutoffMs;
+    });
+
+    // 2. Enforce per-user cap (max 200 newest events per user)
+    const countByUser = new Map();
+    const toRemoveIds = new Set();
+    const scopeSet = targetUserIds ? new Set(targetUserIds) : null;
+
+    // Iterate newest-first by sorting indices or references
+    const sorted = [...remaining].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    for (const ev of sorted) {
+      if (scopeSet && !scopeSet.has(ev.userId)) continue;
+      const nextCount = (countByUser.get(ev.userId) ?? 0) + 1;
+      countByUser.set(ev.userId, nextCount);
+      if (nextCount > ACTIVITY_MAX_PER_USER) {
+        toRemoveIds.add(ev.id);
+      }
+    }
+
+    if (toRemoveIds.size > 0) {
+      remaining = remaining.filter((ev) => !toRemoveIds.has(ev.id));
+    }
+
+    data.activity_events = remaining;
+    return data.activity_events.length !== before;
+  }
+
   const users = {
     findById(id) {
       return data.users.find((u) => u.id === id) ?? null;
     },
     findByPin(pin) {
       return data.users.find((u) => u.pin === pin) ?? null;
+    },
+    findByUsername(username) {
+      if (typeof username !== 'string' || !username.trim()) return null;
+      const normalized = username.trim().replace(/^@+/, '').toLowerCase();
+      return (
+        data.users.find(
+          (u) => typeof u.username === 'string' && u.username.toLowerCase() === normalized,
+        ) ?? null
+      );
+    },
+    isUsernameTaken(username, excludeUserId = null) {
+      const found = users.findByUsername(username);
+      if (!found) return false;
+      if (excludeUserId && found.id === excludeUserId) return false;
+      return true;
     },
     findByEmail(email) {
       const normalized = email.toLowerCase();
@@ -85,7 +176,10 @@ export function createRepositories(store) {
     create({
       id = newId(),
       pin = null,
+      username = null,
       displayName,
+      statusText = null,
+      discoverableByUsername = undefined,
       avatarUrl = null,
       avatarColor = undefined,
       avatarPreset = undefined,
@@ -101,10 +195,15 @@ export function createRepositories(store) {
     }) {
       const assignedPin =
         pin ?? generateUniquePin((candidate) => data.users.some((u) => u.pin === candidate));
+      const teenFlag = Boolean(isTeenMode);
       const user = {
         id,
         pin: assignedPin,
+        username: username ? username.trim().replace(/^@+/, '').toLowerCase() : null,
         displayName,
+        statusText: statusText ?? null,
+        discoverableByUsername:
+          discoverableByUsername !== undefined ? Boolean(discoverableByUsername) : !teenFlag,
         avatarUrl,
         ...(avatarColor !== undefined ? { avatarColor } : {}),
         ...(avatarPreset !== undefined ? { avatarPreset } : {}),
@@ -113,7 +212,7 @@ export function createRepositories(store) {
         authProvider,
         age,
         ageTier,
-        isTeenMode: Boolean(isTeenMode),
+        isTeenMode: teenFlag,
         presence,
         lastSeenAt: createdAt,
         isDemo: Boolean(isDemo),
@@ -130,6 +229,15 @@ export function createRepositories(store) {
       if (Object.prototype.hasOwnProperty.call(patch, 'displayName')) {
         user.displayName = patch.displayName;
       }
+      if (Object.prototype.hasOwnProperty.call(patch, 'username')) {
+        user.username = patch.username;
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'statusText')) {
+        user.statusText = patch.statusText;
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'discoverableByUsername')) {
+        user.discoverableByUsername = Boolean(patch.discoverableByUsername);
+      }
       if (Object.prototype.hasOwnProperty.call(patch, 'avatarUrl')) {
         user.avatarUrl = patch.avatarUrl;
       }
@@ -143,6 +251,18 @@ export function createRepositories(store) {
       store.flush();
       return user;
     },
+    rotatePin(userId) {
+      const user = users.findById(userId);
+      if (!user) return null;
+      const oldPin = user.pin;
+      const newPin = generateUniquePin(
+        (candidate) => candidate === oldPin || data.users.some((u) => u.pin === candidate),
+      );
+      user.pin = newPin;
+      user.updatedAt = new Date().toISOString();
+      store.flush();
+      return user;
+    },
     updateAge(userId, age) {
       const user = users.findById(userId);
       if (!user) return null;
@@ -151,9 +271,27 @@ export function createRepositories(store) {
       user.ageTier = ageTier;
       user.isTeenMode = ageTier === 'teen';
       user.ageRestricted = false;
+      // Default teen mode (13-17) accounts to non-discoverable by username for safety
+      if (ageTier === 'teen') {
+        user.discoverableByUsername = false;
+      } else if (typeof user.discoverableByUsername !== 'boolean') {
+        user.discoverableByUsername = true;
+      }
       user.updatedAt = new Date().toISOString();
       store.flush();
       return user;
+    },
+    getQuietHours(userId) {
+      const user = users.findById(userId);
+      return normalizeQuietHoursOutput(user?.quietHours);
+    },
+    updateQuietHours(userId, quietHours) {
+      const user = users.findById(userId);
+      if (!user) return null;
+      user.quietHours = normalizeQuietHoursOutput(quietHours);
+      user.updatedAt = new Date().toISOString();
+      store.flush();
+      return user.quietHours;
     },
     markAgeRestricted(userId) {
       const user = users.findById(userId);
@@ -192,6 +330,9 @@ export function createRepositories(store) {
         (r) => r.reporterId !== userId && r.reportedUserId !== userId,
       );
       data.call_logs = data.call_logs.filter((c) => c.callerId !== userId && c.calleeId !== userId);
+      data.activity_events = data.activity_events.filter(
+        (e) => e.userId !== userId && e.peerId !== userId,
+      );
       for (const item of data.feedback) {
         if (item.userId === userId) {
           item.userId = null;
@@ -330,6 +471,46 @@ export function createRepositories(store) {
       store.flush();
       return true;
     },
+    listActiveForUser(userId, nowMs = Date.now()) {
+      return data.sessions
+        .filter(
+          (s) =>
+            s.userId === userId &&
+            !s.revokedAt &&
+            new Date(s.expiresAt).getTime() > nowMs,
+        )
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+    revokeOwnedById(userId, sessionId, nowMs = Date.now()) {
+      const session = data.sessions.find(
+        (s) =>
+          s.id === sessionId &&
+          s.userId === userId &&
+          !s.revokedAt &&
+          new Date(s.expiresAt).getTime() > nowMs,
+      );
+      if (!session) return false;
+      session.revokedAt = new Date(nowMs).toISOString();
+      store.flush();
+      return true;
+    },
+    revokeOtherSessions(userId, keepSessionId, nowMs = Date.now()) {
+      const nowIso = new Date(nowMs).toISOString();
+      const revokedIds = [];
+      for (const s of data.sessions) {
+        if (
+          s.userId === userId &&
+          s.id !== keepSessionId &&
+          !s.revokedAt &&
+          new Date(s.expiresAt).getTime() > nowMs
+        ) {
+          s.revokedAt = nowIso;
+          revokedIds.push(s.id);
+        }
+      }
+      if (revokedIds.length > 0) store.flush();
+      return revokedIds;
+    },
   };
 
   const friendships = {
@@ -357,13 +538,58 @@ export function createRepositories(store) {
     listForUser(userId) {
       const rows = [];
       for (const f of data.friendships) {
+        const meta = f.meta && typeof f.meta === 'object' ? f.meta[userId] : null;
         if (f.userAId === userId) {
-          rows.push({ friendId: f.userBId, createdAt: f.createdAt });
+          rows.push({
+            friendId: f.userBId,
+            createdAt: f.createdAt,
+            isFavorite: Boolean(meta?.isFavorite),
+            nickname: meta?.nickname ?? null,
+          });
         } else if (f.userBId === userId) {
-          rows.push({ friendId: f.userAId, createdAt: f.createdAt });
+          rows.push({
+            friendId: f.userAId,
+            createdAt: f.createdAt,
+            isFavorite: Boolean(meta?.isFavorite),
+            nickname: meta?.nickname ?? null,
+          });
         }
       }
       return rows;
+    },
+    getMeta(userId, friendId) {
+      const [userAId, userBId] = canonicalPair(userId, friendId);
+      const row = data.friendships.find((f) => f.userAId === userAId && f.userBId === userBId);
+      if (!row) return null;
+      const meta = row.meta && typeof row.meta === 'object' ? row.meta[userId] : null;
+      return {
+        isFavorite: Boolean(meta?.isFavorite),
+        nickname: meta?.nickname ?? null,
+      };
+    },
+    updateMeta(userId, friendId, patch) {
+      const [userAId, userBId] = canonicalPair(userId, friendId);
+      const row = data.friendships.find((f) => f.userAId === userAId && f.userBId === userBId);
+      if (!row) return null;
+      if (!row.meta || typeof row.meta !== 'object') {
+        row.meta = {};
+      }
+      const existing = row.meta[userId] && typeof row.meta[userId] === 'object'
+        ? row.meta[userId]
+        : { isFavorite: false, nickname: null };
+
+      if (Object.prototype.hasOwnProperty.call(patch, 'isFavorite')) {
+        existing.isFavorite = Boolean(patch.isFavorite);
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, 'nickname')) {
+        existing.nickname = patch.nickname ?? null;
+      }
+      row.meta[userId] = existing;
+      store.flush();
+      return {
+        isFavorite: Boolean(existing.isFavorite),
+        nickname: existing.nickname ?? null,
+      };
     },
     listFriendIds(userId) {
       return friendships.listForUser(userId).map((r) => r.friendId);
@@ -461,6 +687,7 @@ export function createRepositories(store) {
           ? { active: true, expiresAt: globalRow.expiresAt ?? null }
           : { active: false, expiresAt: null },
         friends,
+        quietHours: users.getQuietHours(userId),
       };
     },
     setMute(userId, targetUserId, expiresAt) {
@@ -497,8 +724,8 @@ export function createRepositories(store) {
       store.flush();
       return true;
     },
-    isMutedForSender(recipientId, senderId) {
-      if (pruneExpiredMutes()) store.flush();
+    isMutedForSender(recipientId, senderId, nowMs = Date.now()) {
+      if (pruneExpiredMutes(nowMs)) store.flush();
       const globalRow = data.mutes.find(
         (m) => m.userId === recipientId && m.targetUserId === null,
       );
@@ -510,6 +737,10 @@ export function createRepositories(store) {
       );
       if (friendRow) {
         return { muted: true, scope: 'friend', expiresAt: friendRow.expiresAt ?? null };
+      }
+      const quietHours = users.getQuietHours(recipientId);
+      if (isInQuietHours(quietHours, nowMs)) {
+        return { muted: true, scope: 'quiet_hours', expiresAt: null };
       }
       return { muted: false, scope: null, expiresAt: null };
     },
@@ -592,6 +823,11 @@ export function createRepositories(store) {
       store.flush();
       return row;
     },
+    listByReporter(reporterId) {
+      return data.reports
+        .filter((r) => r.reporterId === reporterId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
   };
 
   const feedback = {
@@ -608,6 +844,112 @@ export function createRepositories(store) {
       data.feedback.push(row);
       store.flush();
       return row;
+    },
+    listByUser(userId) {
+      return data.feedback
+        .filter((f) => f.userId === userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    },
+  };
+
+  const activity = {
+    record({
+      userId,
+      peerId,
+      type,
+      direction = null,
+      durationSec = null,
+      emoji = null,
+      callId = null,
+      createdAt = new Date().toISOString(),
+    }) {
+      if (!ALLOWED_ACTIVITY_TYPES.includes(type)) return null;
+      const row = {
+        id: newId(),
+        userId,
+        peerId,
+        type,
+        direction,
+        durationSec: typeof durationSec === 'number' && Number.isFinite(durationSec)
+          ? Math.max(0, Math.round(durationSec))
+          : null,
+        emoji: emoji ?? null,
+        callId: callId ?? null,
+        createdAt,
+      };
+      data.activity_events.push(row);
+      pruneActivityEvents(Date.now(), [userId]);
+      store.flush();
+      return row;
+    },
+    recordPair({
+      fromUserId,
+      toUserId,
+      type,
+      durationSec = null,
+      emoji = null,
+      callId = null,
+      createdAt = new Date().toISOString(),
+    }) {
+      if (!ALLOWED_ACTIVITY_TYPES.includes(type)) return [];
+      const sanitizedDuration =
+        typeof durationSec === 'number' && Number.isFinite(durationSec)
+          ? Math.max(0, Math.round(durationSec))
+          : null;
+      const outRow = {
+        id: newId(),
+        userId: fromUserId,
+        peerId: toUserId,
+        type,
+        direction: type === 'friend_accepted' ? 'mutual' : 'outgoing',
+        durationSec: sanitizedDuration,
+        emoji: emoji ?? null,
+        callId: callId ?? null,
+        createdAt,
+      };
+      const inRow = {
+        id: newId(),
+        userId: toUserId,
+        peerId: fromUserId,
+        type,
+        direction: type === 'friend_accepted' ? 'mutual' : 'incoming',
+        durationSec: sanitizedDuration,
+        emoji: emoji ?? null,
+        callId: callId ?? null,
+        createdAt,
+      };
+      data.activity_events.push(outRow, inRow);
+      pruneActivityEvents(Date.now(), [fromUserId, toUserId]);
+      store.flush();
+      return [outRow, inRow];
+    },
+    listForUser(userId, { filter = 'all', limit = 50 } = {}) {
+      if (pruneActivityEvents(Date.now(), [userId])) store.flush();
+      const filtered = data.activity_events.filter((ev) => {
+        if (ev.userId !== userId) return false;
+        if (filter === 'missed') return ev.type === 'call_missed';
+        if (filter === 'calls') return ev.type === 'call_missed' || ev.type === 'call_completed';
+        return true;
+      });
+      filtered.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      const slice = filtered.slice(0, limit);
+      return slice.map((ev) => {
+        const peer = users.findById(ev.peerId);
+        return {
+          id: ev.id,
+          type: ev.type,
+          direction: ev.direction ?? null,
+          durationSec: ev.durationSec ?? null,
+          emoji: ev.emoji ?? null,
+          callId: ev.callId ?? null,
+          createdAt: ev.createdAt,
+          peerId: ev.peerId,
+          peerName: peer?.displayName ?? 'Deleted user',
+          peerPin: peer?.pin ?? null,
+          peerUsername: peer?.username ?? null,
+          peerEmoji: peer?.avatarEmoji ?? peer?.avatarPreset ?? null,
+        };
+      });
     },
   };
 
@@ -725,12 +1067,16 @@ export function createRepositories(store) {
       changed = true;
     }
 
+    const beforeActivity = data.activity_events.length;
+    if (pruneActivityEvents(nowMs)) changed = true;
+
     if (changed) store.flush();
     return {
       changed,
       prunedOtps: beforeOtps - data.auth_otps.length,
       prunedSessions: beforeSessions - data.sessions.length,
       prunedCallLogs: beforeCalls - data.call_logs.length,
+      prunedActivityEvents: beforeActivity - data.activity_events.length,
     };
   }
 
@@ -745,6 +1091,7 @@ export function createRepositories(store) {
     reports,
     feedback,
     callLogs,
+    activity,
     prune,
     getRelationship(viewerId, targetId) {
       if (viewerId === targetId) return 'self';
@@ -776,11 +1123,14 @@ export function createRepositories(store) {
           isMutedByMe: Boolean(myMute),
           muteExpiresAt: myMute ? myMute.expiresAt ?? null : null,
           isMutedByFriend: friendMutedMe.muted,
+          isFavorite: Boolean(rel.isFavorite),
+          nickname: rel.nickname ?? null,
           friendshipCreatedAt: rel.createdAt,
         });
       }
 
       mapped.sort((a, b) => {
+        if (a.isFavorite !== b.isFavorite) return a.isFavorite ? -1 : 1;
         const pDiff = (priority[a.presence] ?? 3) - (priority[b.presence] ?? 3);
         if (pDiff !== 0) return pDiff;
         return a.displayName.localeCompare(b.displayName, 'en', { sensitivity: 'base' });
