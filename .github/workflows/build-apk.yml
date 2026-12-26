@@ -1,0 +1,99 @@
+name: Build Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-apk.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "APK build type"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - release
+          - debug
+      api_url:
+        description: "Optional backend API_URL override (HTTPS required for release builds)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Analyze, Test & Build APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle*
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.0"
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build Android APK
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || 'release' }}
+          API_URL: ${{ inputs.api_url || '' }}
+        # Note: mobile/android/app/build.gradle.kts currently signs release builds
+        # with debug keys so CI builds work without secrets. Configure a release
+        # keystore via GitHub Secrets before publishing to Google Play.
+        run: |
+          args=("--${BUILD_TYPE}")
+          if [ -n "$API_URL" ]; then
+            args+=("--dart-define=API_URL=${API_URL}")
+          fi
+          flutter build apk "${args[@]}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kenda-${{ inputs.build_type || 'release' }}-apk
+          path: mobile/build/app/outputs/flutter-apk/app-*.apk
+          if-no-files-found: error
+          retention-days: 14
